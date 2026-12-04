@@ -1,0 +1,252 @@
+const env = require('../../config/env');
+const { ANSI } = require('../../config/logger');
+const AppError = require('../../shared/errors/app-error');
+const { dispatchBuildJob } = require('../../integrations/cloud-run/cloud-run.service');
+const { resolveCaCertificateContent } = require('../../integrations/kafka/kafka.client');
+const { broadcastEvent } = require('../../integrations/socket/socket.server');
+const logsService = require('../logs/logs.service');
+const deploymentsRepository = require('./deployments.repository');
+
+const DEPLOYMENT_ALLOWED_FROM = {
+    IN_PROGRESS: ['NOT_STARTED', 'QUEUED'],
+    READY: ['NOT_STARTED', 'QUEUED', 'IN_PROGRESS'],
+    FAIL: ['NOT_STARTED', 'QUEUED', 'IN_PROGRESS'],
+};
+
+const DEPLOYMENT_STATUS_RANK = {
+    NOT_STARTED: 0,
+    QUEUED: 1,
+    IN_PROGRESS: 2,
+    READY: 3,
+    FAIL: 3,
+};
+
+const ACTIVE_BUILD_STAGES = new Set([
+    'container',
+    'source',
+    'environment',
+    'install',
+    'build',
+    'upload',
+]);
+
+const deploymentStatusCache = new Map();
+const deploymentStatusDebounce = new Map();
+
+function cacheDeploymentStatus(deploymentId, status) {
+    if (deploymentStatusCache.size > 500) {
+        const oldestKey = deploymentStatusCache.keys().next().value;
+        deploymentStatusCache.delete(oldestKey);
+    }
+    deploymentStatusCache.set(deploymentId, status);
+}
+
+/**
+ * Advances deployment status monotonically in Postgres and broadcasts changes via Socket.io.
+ */
+async function updateDeploymentStatus(deploymentId, projectSlug, nextStatus, projectId = null) {
+    if (!deploymentId || !DEPLOYMENT_ALLOWED_FROM[nextStatus]) return false;
+
+    const cachedStatus = deploymentStatusCache.get(deploymentId);
+    if (cachedStatus && DEPLOYMENT_STATUS_RANK[cachedStatus] >= DEPLOYMENT_STATUS_RANK[nextStatus]) {
+        return false;
+    }
+
+    try {
+        const result = await deploymentsRepository.transitionStatusIfAllowed(
+            deploymentId,
+            nextStatus,
+            DEPLOYMENT_ALLOWED_FROM[nextStatus]
+        );
+
+        cacheDeploymentStatus(deploymentId, nextStatus);
+
+        if (result.count > 0) {
+            console.log(`${ANSI.cyan}[DB]${ANSI.reset} Deployment ${deploymentId.slice(0, 8)} status -> ${nextStatus}`);
+            broadcastEvent('deployment:status', {
+                deploymentId,
+                project: projectSlug || '',
+                projectId: projectId || null,
+                status: nextStatus,
+                timestamp: new Date().toISOString(),
+            });
+            return true;
+        }
+    } catch (err) {
+        console.error(
+            `${ANSI.red}✖ Failed to update deployment status (${deploymentId} -> ${nextStatus}):${ANSI.reset}`,
+            err.message
+        );
+    }
+    return false;
+}
+
+/**
+ * Updates deployment status from incoming build log events:
+ * terminal stages (`READY`/`FAIL`) apply immediately, while `IN_PROGRESS` is debounced per deployment.
+ */
+async function handleLogStatusTransition(deploymentId, projectSlug, stage, level) {
+    if (!deploymentId) return;
+
+    const isTerminal = stage === 'ready' || level === 'ready' || stage === 'error';
+    const nextStatus =
+        stage === 'ready' || level === 'ready'
+            ? 'READY'
+            : stage === 'error'
+              ? 'FAIL'
+              : ACTIVE_BUILD_STAGES.has(stage)
+                ? 'IN_PROGRESS'
+                : null;
+
+    if (!nextStatus) return;
+
+    if (isTerminal) {
+        const pending = deploymentStatusDebounce.get(deploymentId);
+        if (pending) {
+            clearTimeout(pending.timer);
+            deploymentStatusDebounce.delete(deploymentId);
+        }
+        await updateDeploymentStatus(deploymentId, projectSlug, nextStatus);
+        return;
+    }
+
+    const pending = deploymentStatusDebounce.get(deploymentId);
+    const nextRank = DEPLOYMENT_STATUS_RANK[nextStatus] || 0;
+    if (!pending || nextRank > pending.rank) {
+        if (pending) clearTimeout(pending.timer);
+        const timer = setTimeout(async () => {
+            deploymentStatusDebounce.delete(deploymentId);
+            await updateDeploymentStatus(deploymentId, projectSlug, nextStatus);
+        }, 300);
+        deploymentStatusDebounce.set(deploymentId, { status: nextStatus, rank: nextRank, timer });
+    }
+}
+
+/**
+ * Clears any queued status debounce timers during graceful server shutdown.
+ */
+function clearPendingStatusTimers() {
+    for (const pending of deploymentStatusDebounce.values()) {
+        clearTimeout(pending.timer);
+    }
+    deploymentStatusDebounce.clear();
+}
+
+function buildContainerEnv(project, deployment) {
+    const containerEnv = [
+        { name: 'GIT_REPOSITORY_URL', value: project.gitURL },
+        { name: 'PROJECT_ID', value: project.subDomain },
+        { name: 'PROJECT_UUID', value: project.id },
+        { name: 'DEPLOYMENT_ID', value: deployment.id },
+    ];
+
+    if (env.kafka.broker) {
+        containerEnv.push(
+            { name: 'KAFKA_BROKER', value: env.kafka.broker },
+            { name: 'KAFKA_USERNAME', value: env.kafka.username },
+            { name: 'KAFKA_PASSWORD', value: env.kafka.password },
+            { name: 'KAFKA_TOPIC', value: env.kafka.topic }
+        );
+        if (env.kafka.hasCustomSaslMechanism) {
+            containerEnv.push({ name: 'KAFKA_SASL_MECHANISM', value: env.kafka.saslMechanism });
+        }
+
+        // Resolve CA cert content dynamically so Cloud Run receives inline PEM data
+        const caContent = resolveCaCertificateContent(env.kafka.caCert || env.kafka.caPath);
+        if (caContent) {
+            containerEnv.push(
+                { name: 'KAFKA_CA_CERT', value: caContent },
+                { name: 'KAFKA_CA_PATH', value: caContent }
+            );
+        }
+    }
+
+    return containerEnv;
+}
+
+/**
+ * Verifies ownership, persists a QUEUED deployment, emits initial provisioning logs,
+ * and dispatches the Cloud Run builder job.
+ */
+async function triggerDeployment(userId, projectId) {
+    const project = await deploymentsRepository.findProjectById(projectId);
+
+    if (!project) {
+        throw new AppError(404, 'Project not found', { payloadKey: 'error', includeStatus: false });
+    }
+
+    if (project.ownerId !== userId) {
+        throw new AppError(403, 'Forbidden: you do not have access to this project', { payloadKey: 'error' });
+    }
+
+    let createdDeploymentId = null;
+
+    try {
+        const deployment = await deploymentsRepository.createQueuedDeployment(projectId);
+        createdDeploymentId = deployment.id;
+        cacheDeploymentStatus(deployment.id, 'QUEUED');
+
+        logsService.publishApiLog(
+            project.subDomain,
+            `Received deployment request for project '${project.name}' (Deployment: ${deployment.id})`,
+            { stage: 'provisioning', category: 'container', level: 'info' }
+        );
+
+        logsService.publishApiLog(
+            project.subDomain,
+            `[Step 0/5] Initiating Google Cloud Run Job '${env.gcp.cloudRunJob}' in region '${env.gcp.region}'...`,
+            { stage: 'provisioning', category: 'container', level: 'step' }
+        );
+
+        const containerEnv = buildContainerEnv(project, deployment);
+
+        await dispatchBuildJob(containerEnv, {
+            deploymentId: deployment.id,
+            onFailed: () => updateDeploymentStatus(deployment.id, project.subDomain, 'FAIL', project.id),
+            onSucceeded: () => updateDeploymentStatus(deployment.id, project.subDomain, 'READY', project.id),
+        });
+
+        logsService.publishApiLog(
+            project.subDomain,
+            'Cloud Run Job container dispatched. Waiting for build worker to boot...',
+            { stage: 'provisioning', category: 'container', level: 'info' }
+        );
+
+        return {
+            deploymentId: deployment.id,
+            projectId: project.id,
+            subDomain: project.subDomain,
+            url: `http://${project.subDomain}.localhost:8000`,
+        };
+    } catch (error) {
+        if (createdDeploymentId) {
+            await updateDeploymentStatus(createdDeploymentId, project.subDomain, 'FAIL', project.id);
+        }
+        throw error;
+    }
+}
+
+/**
+ * Retrieves a single deployment record after checking project ownership.
+ */
+async function getDeploymentForUser(id, userId) {
+    const deployment = await deploymentsRepository.findByIdWithProject(id);
+
+    if (!deployment) {
+        throw new AppError(404, 'Deployment not found');
+    }
+
+    if (!deployment.project || deployment.project.ownerId !== userId) {
+        throw new AppError(403, 'Forbidden: you do not have access to this deployment');
+    }
+
+    return deployment;
+}
+
+module.exports = {
+    updateDeploymentStatus,
+    handleLogStatusTransition,
+    clearPendingStatusTimers,
+    triggerDeployment,
+    getDeploymentForUser,
+};

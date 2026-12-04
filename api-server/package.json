@@ -1,4 +1,10 @@
 {
+  "name": "tiny-vercel-api-server",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
   "dependencies": {
     "@clerk/express": "^2.1.99",
     "@clickhouse/client": "^1.25.0",
