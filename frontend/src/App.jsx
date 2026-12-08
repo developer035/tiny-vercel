@@ -4,7 +4,7 @@ import Layout from './components/Layout';
 import ProtectedRoute from './auth/ProtectedRoute';
 import AuthPage from './pages/AuthPage';
 import Home from './pages/Home';
-import CreateProject from './pages/CreateProject';
+import DeploymentWizard from './features/deployment-wizard/DeploymentWizard';
 import Project from './pages/Project';
 import Deployment from './pages/Deployment';
 import ProfileSettingsPage from './pages/ProfileSettingsPage';
@@ -13,8 +13,17 @@ import TermsOfServicePage from './pages/TermsOfServicePage';
 
 export default function App() {
   return (
-    <Layout>
-      <Routes>
+    <Routes>
+      <Route
+        path="/new"
+        element={
+          <ProtectedRoute>
+            <DeploymentWizard />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route element={<Layout />}>
         <Route path="/sign-in/*" element={<AuthPage mode="sign-in" />} />
         <Route path="/sign-up/*" element={<AuthPage mode="sign-up" />} />
         <Route path="/privacy" element={<PrivacyPolicyPage />} />
@@ -24,14 +33,6 @@ export default function App() {
           element={
             <ProtectedRoute>
               <Home />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/new"
-          element={
-            <ProtectedRoute>
-              <CreateProject />
             </ProtectedRoute>
           }
         />
@@ -59,7 +60,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-      </Routes>
-    </Layout>
+      </Route>
+    </Routes>
   );
 }

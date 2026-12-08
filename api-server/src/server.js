@@ -18,7 +18,7 @@ initSocket(server, {
     getRecentLogs: logsService.getRecentLogs,
 });
 
-async function gracefulShutdown(signal) {
+async function gracefulShutdown(signal, exitCode = 0) {
     console.log(`\n${ANSI.yellow}Received ${signal}. Shutting down API server gracefully...${ANSI.reset}`);
     deploymentsService.clearPendingStatusTimers();
     try {
@@ -28,11 +28,22 @@ async function gracefulShutdown(signal) {
     } catch (err) {
         console.error('Error during shutdown cleanup:', err);
     }
-    process.exit(0);
+    process.exit(exitCode);
 }
 
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT', 0));
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM', 0));
+
+server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+        console.error(
+            `${ANSI.red}✖ Port ${env.port} is already in use. Stop the existing process on port ${env.port} before restarting.${ANSI.reset}`
+        );
+    } else {
+        console.error(`${ANSI.red}✖ HTTP server error:${ANSI.reset}`, err);
+    }
+    gracefulShutdown('SERVER_ERROR', 1);
+});
 
 // Boot Kafka consumer non-blockingly
 startKafkaConsumer(processKafkaLogMessage).catch((err) => {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import GithubIcon from './GithubIcon';
 import ProfileMenu from '../auth/ProfileMenu';
 import { CONFIG } from '../config';
@@ -66,7 +66,7 @@ export default function Layout({ children }) {
 
       {/* Main Content */}
       <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
-        {children}
+        {children || <Outlet />}
       </main>
 
       {/* Minimal Footer */}

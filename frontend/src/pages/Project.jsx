@@ -27,6 +27,7 @@ import {
 import { useApi } from '../hooks/useApi';
 import { subscribeToDeploymentStatus } from '../socket';
 import { getAppUrl } from '../config';
+import { getProjectRepoLabel, getProjectRepoUrl } from '../utils/formatters';
 
 export default function Project() {
   const { id } = useParams();
@@ -175,15 +176,22 @@ export default function Project() {
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400 mt-2 font-mono">
-            <a
-              href={project.gitURL}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1 hover:text-white transition-colors"
-            >
-              <GithubIcon className="h-3.5 w-3.5 text-zinc-500" />
-              <span>{project.gitURL.replace(/^https?:\/\/github\.com\//, '')}</span>
-            </a>
+            {getProjectRepoUrl(project) ? (
+              <a
+                href={getProjectRepoUrl(project)}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-1 hover:text-white transition-colors"
+              >
+                <GithubIcon className="h-3.5 w-3.5 text-zinc-500" />
+                <span>{getProjectRepoLabel(project)}</span>
+              </a>
+            ) : (
+              <span className="flex items-center gap-1">
+                <GithubIcon className="h-3.5 w-3.5 text-zinc-500" />
+                <span>{getProjectRepoLabel(project)}</span>
+              </span>
+            )}
 
             <span className="text-zinc-700">•</span>
 

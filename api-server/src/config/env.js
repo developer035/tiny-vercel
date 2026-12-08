@@ -40,6 +40,14 @@ const env = {
         user: process.env.CLICKHOUSE_USER || 'avnadmin',
         password: process.env.CLICKHOUSE_PASSWORD || '',
     },
+    github: {
+        appId: process.env.GITHUB_APP_ID || '',
+        appSlug: process.env.GITHUB_APP_SLUG || '',
+        privateKey: process.env.GITHUB_APP_PRIVATE_KEY || '',
+        privateKeyPath: process.env.GITHUB_APP_PRIVATE_KEY_PATH || '',
+        clientId: process.env.GITHUB_APP_CLIENT_ID || '',
+        clientSecret: process.env.GITHUB_APP_CLIENT_SECRET || '',
+    },
 };
 
 if (!env.clerk.secretKey) {

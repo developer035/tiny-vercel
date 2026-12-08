@@ -15,27 +15,88 @@ enum DeploymentStatus {
   FAIL
 }
 
+enum DeploymentTrigger {
+  MANUAL
+  WEBHOOK_PUSH
+  RETRY
+}
+
+model Installation {
+  id             String @id @default(uuid())
+  installationId String @unique @map("installation_id")
+  userId         String @map("user_id")
+
+  repositories Repository[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("installations")
+}
+
+model Repository {
+  id             String @id @default(uuid())
+  repoId         String @map("repo_id")
+  installationId String @map("installation_id")
+  userId         String @map("user_id")
+
+  fullName        String    @map("full_name")
+  latestCommitSha String?   @map("latest_commit_sha")
+  pushedAt        DateTime? @map("pushed_at")
+
+  isDeployed Boolean @default(false) @map("is_deployed")
+  isActive   Boolean @default(true) @map("is_active")
+
+  installation Installation @relation(fields: [installationId], references: [installationId], onDelete: Cascade)
+  projects     Project[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, repoId])
+  @@index([userId, isActive])
+  @@index([installationId])
+  @@map("repositories")
+}
+
 model Project {
-  id           String       @id @default(uuid())
+  id           String  @id @default(uuid())
   name         String
-  gitURL       String       @map("git_url")
-  subDomain    String       @map("subdomain")
-  customDomain String?      @map("custom_domain")
-  ownerId      String?      @map("owner_id")
-  Deployment   Deployment[]
+  subDomain    String  @unique @map("subdomain")
+  customDomain String? @map("custom_domain")
+  ownerId      String  @map("owner_id")
 
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  repositoryId String     @map("repository_id")
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Restrict)
 
+  productionBranch String? @map("production_branch")
+  autoDeploy       Boolean @default(true) @map("auto_deploy")
+
+  Deployment Deployment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([ownerId, name])
   @@index([ownerId])
+  @@index([repositoryId])
 }
 
 model Deployment {
   id        String           @id @default(uuid())
-  project   Project          @relation(fields: [projectId], references: [id])
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   projectId String           @map("project_id")
   status    DeploymentStatus @default(NOT_STARTED)
 
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
+  branch        String?
+  commitSha     String?           @map("commit_sha")
+  commitMessage String?           @map("commit_message")
+  commitAuthor  String?           @map("commit_author")
+  trigger       DeploymentTrigger @default(MANUAL)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId, createdAt])
 }

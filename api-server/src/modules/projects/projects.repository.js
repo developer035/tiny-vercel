@@ -8,6 +8,15 @@ function findAllByOwner(ownerId) {
         where: { ownerId },
         orderBy: { createdAt: 'desc' },
         include: {
+            repository: {
+                select: {
+                    id: true,
+                    repoId: true,
+                    fullName: true,
+                    pushedAt: true,
+                    latestCommitSha: true,
+                },
+            },
             Deployment: {
                 orderBy: { createdAt: 'desc' },
                 take: 5,
@@ -23,6 +32,15 @@ function findByIdWithDeployments(id) {
     return prisma.project.findUnique({
         where: { id },
         include: {
+            repository: {
+                select: {
+                    id: true,
+                    repoId: true,
+                    fullName: true,
+                    pushedAt: true,
+                    latestCommitSha: true,
+                },
+            },
             Deployment: {
                 orderBy: { createdAt: 'desc' },
             },

@@ -106,6 +106,96 @@ export function createApiClient(getToken) {
       const data = await parseJsonSafe(res);
       return data?.logs || [];
     },
+
+    async fetchGithubInstallations(redirectUri) {
+      const qs = redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : '';
+      const res = await authFetch(`/api/github/installations${qs}`);
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to load GitHub connection (${res.status})`));
+      }
+      return data?.data;
+    },
+
+    async linkGithubInstallation({ installationId, code, redirectUri }) {
+      const res = await authFetch('/api/github/installations/callback', {
+        method: 'POST',
+        body: JSON.stringify({ installationId, code, redirectUri }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to link GitHub installation (${res.status})`));
+      }
+      return data?.data;
+    },
+
+    async fetchGithubRepositories(redirectUri) {
+      const qs = redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : '';
+      const res = await authFetch(`/api/github/repositories${qs}`);
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to fetch repositories (${res.status})`));
+      }
+      return data?.data;
+    },
+
+    async refreshGithubRepositories(redirectUri) {
+      const res = await authFetch('/api/github/repositories/refresh', {
+        method: 'POST',
+        body: JSON.stringify({ redirectUri }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to refresh repositories (${res.status})`));
+      }
+      return data?.data;
+    },
+
+    async fetchRepoBranches(repoId) {
+      const res = await authFetch(`/api/github/repositories/${encodeURIComponent(repoId)}/branches`);
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to fetch repository branches (${res.status})`));
+      }
+      return data?.data;
+    },
+
+    async fetchRepoTree(repoId, { branch, path, treeSha } = {}) {
+      const params = new URLSearchParams();
+      if (branch) params.set('branch', branch);
+      if (path) params.set('path', path);
+      if (treeSha) params.set('treeSha', treeSha);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await authFetch(`/api/github/repositories/${encodeURIComponent(repoId)}/tree${qs}`);
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to load repository files (${res.status})`));
+      }
+      return data?.data;
+    },
+
+    async detectRepoPackageJson(repoId, branch) {
+      const qs = branch ? `?branch=${encodeURIComponent(branch)}` : '';
+      const res = await authFetch(`/api/github/repositories/${encodeURIComponent(repoId)}/package-json${qs}`);
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to scan package.json files (${res.status})`));
+      }
+      return data?.data;
+    },
+
+    async fetchBuildSettingsDetection(repoId, { branch, root } = {}) {
+      const params = new URLSearchParams();
+      if (branch) params.set('branch', branch);
+      if (root) params.set('root', root);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await authFetch(`/api/github/repositories/${encodeURIComponent(repoId)}/build-settings${qs}`);
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to detect build settings (${res.status})`));
+      }
+      return data?.data;
+    },
   };
 }
 
