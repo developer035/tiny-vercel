@@ -2,6 +2,7 @@ const env = require('../../config/env');
 const { ANSI } = require('../../config/logger');
 const AppError = require('../../shared/errors/app-error');
 const { dispatchBuildJob } = require('../../integrations/cloud-run/cloud-run.service');
+const githubClient = require('../../integrations/github/github.client');
 const { resolveCaCertificateContent } = require('../../integrations/kafka/kafka.client');
 const { broadcastEvent } = require('../../integrations/socket/socket.server');
 const logsService = require('../logs/logs.service');
@@ -133,13 +134,50 @@ function clearPendingStatusTimers() {
     deploymentStatusDebounce.clear();
 }
 
-async function buildContainerEnv(project, deployment) {
+async function buildContainerEnv(project, deployment, gitAccessToken = null) {
+    const repoUrl = project?.repository?.fullName
+        ? `https://github.com/${project.repository.fullName}.git`
+        : '';
+
     const containerEnv = [
-        { name: 'GIT_REPOSITORY_URL', value: project.gitURL },
+        { name: 'GIT_REPOSITORY_URL', value: repoUrl },
         { name: 'PROJECT_ID', value: project.subDomain },
         { name: 'PROJECT_UUID', value: project.id },
         { name: 'DEPLOYMENT_ID', value: deployment.id },
     ];
+
+    if (gitAccessToken) {
+        containerEnv.push({ name: 'GIT_ACCESS_TOKEN', value: gitAccessToken });
+    }
+
+    const activeBranch = deployment?.branch || project?.productionBranch;
+    if (activeBranch) {
+        containerEnv.push({ name: 'GIT_BRANCH', value: activeBranch });
+    }
+
+    if (project.rootDirectory && project.rootDirectory !== '/') {
+        containerEnv.push({ name: 'BUILD_ROOT_DIRECTORY', value: project.rootDirectory });
+    }
+
+    if (project.framework) {
+        containerEnv.push({ name: 'FRAMEWORK', value: project.framework });
+    }
+
+    if (project.installCommand !== undefined && project.installCommand !== null) {
+        containerEnv.push({ name: 'INSTALL_COMMAND', value: project.installCommand });
+    }
+
+    if (project.buildCommand !== undefined && project.buildCommand !== null) {
+        containerEnv.push({ name: 'BUILD_COMMAND', value: project.buildCommand });
+    }
+
+    if (project.outputDirectory) {
+        containerEnv.push({ name: 'OUTPUT_DIR', value: project.outputDirectory });
+    }
+
+    if (project.nodeVersion && project.nodeVersion !== 'auto') {
+        containerEnv.push({ name: 'NODE_VERSION', value: project.nodeVersion });
+    }
 
     const baseEnvType =
         deployment?.branch &&
@@ -189,6 +227,47 @@ async function buildContainerEnv(project, deployment) {
     return containerEnv;
 }
 
+async function resolveDispatchGitMetadata(project) {
+    const repo = project.repository;
+    if (!repo || !repo.fullName || !repo.isActive) {
+        throw new AppError(
+            400,
+            'Project GitHub repository access is unavailable. Please reconnect GitHub App access.'
+        );
+    }
+
+    const branch = project.productionBranch || null;
+    let commitSha = null;
+    let gitAccessToken = null;
+
+    if (repo.installationId && githubClient.isGithubConfigured()) {
+        const tokenRes = await githubClient.createInstallationAccessToken(
+            repo.installationId,
+            repo.repoId
+        );
+        gitAccessToken = tokenRes?.token || null;
+
+        if (branch) {
+            try {
+                const [owner, repoName] = repo.fullName.split('/');
+                if (owner && repoName) {
+                    const branchMeta = await githubClient.getBranchDetails(
+                        repo.installationId,
+                        owner,
+                        repoName,
+                        branch
+                    );
+                    commitSha = branchMeta?.commitSha || null;
+                }
+            } catch {
+                // Branch tip SHA lookup is informational metadata only
+            }
+        }
+    }
+
+    return { branch, commitSha, gitAccessToken };
+}
+
 /**
  * Verifies ownership, persists a QUEUED deployment, emits initial provisioning logs,
  * and dispatches the Cloud Run builder job.
@@ -204,10 +283,16 @@ async function triggerDeployment(userId, projectId) {
         throw new AppError(403, 'Forbidden: you do not have access to this project', { payloadKey: 'error' });
     }
 
+    const { branch, commitSha, gitAccessToken } = await resolveDispatchGitMetadata(project);
+
     let createdDeploymentId = null;
 
     try {
-        const deployment = await deploymentsRepository.createQueuedDeployment(projectId);
+        const deployment = await deploymentsRepository.createQueuedDeployment(projectId, {
+            branch,
+            commitSha,
+            trigger: 'MANUAL',
+        });
         createdDeploymentId = deployment.id;
         cacheDeploymentStatus(deployment.id, 'QUEUED');
 
@@ -223,7 +308,7 @@ async function triggerDeployment(userId, projectId) {
             { stage: 'provisioning', category: 'container', level: 'step' }
         );
 
-        const containerEnv = await buildContainerEnv(project, deployment);
+        const containerEnv = await buildContainerEnv(project, deployment, gitAccessToken);
 
         await dispatchBuildJob(containerEnv, {
             deploymentId: deployment.id,
@@ -272,6 +357,7 @@ module.exports = {
     updateDeploymentStatus,
     handleLogStatusTransition,
     clearPendingStatusTimers,
+    buildContainerEnv,
     triggerDeployment,
     getDeploymentForUser,
 };

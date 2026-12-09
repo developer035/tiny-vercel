@@ -6,17 +6,33 @@ const { prisma } = require('../../config/database');
 function findProjectById(projectId) {
     return prisma.project.findUnique({
         where: { id: projectId },
+        include: {
+            repository: {
+                select: {
+                    id: true,
+                    repoId: true,
+                    installationId: true,
+                    fullName: true,
+                    isActive: true,
+                },
+            },
+        },
     });
 }
 
 /**
  * Creates a new deployment row initialized to QUEUED.
  */
-function createQueuedDeployment(projectId) {
+function createQueuedDeployment(projectId, metadata = {}) {
     return prisma.deployment.create({
         data: {
             project: { connect: { id: projectId } },
             status: 'QUEUED',
+            ...(metadata.branch ? { branch: metadata.branch } : {}),
+            ...(metadata.commitSha ? { commitSha: metadata.commitSha } : {}),
+            ...(metadata.commitMessage ? { commitMessage: metadata.commitMessage } : {}),
+            ...(metadata.commitAuthor ? { commitAuthor: metadata.commitAuthor } : {}),
+            trigger: metadata.trigger || 'MANUAL',
         },
     });
 }

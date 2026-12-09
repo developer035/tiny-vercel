@@ -29,7 +29,14 @@ function normalizeGithubUrl(rawUrl) {
  */
 function normalizeSubDomain(raw) {
     if (!raw || typeof raw !== 'string') return '';
-    return raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '');
+    return raw
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 63)
+        .replace(/-+$/g, '');
 }
 
 module.exports = {

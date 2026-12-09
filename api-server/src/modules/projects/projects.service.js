@@ -1,9 +1,15 @@
 const { generateSlug } = require('random-word-slugs');
 const { v4: uuidv4 } = require('uuid');
 const AppError = require('../../shared/errors/app-error');
-const { normalizeGithubUrl, normalizeSubDomain } = require('../../shared/utils/url');
-const { SUBDOMAIN_REGEX } = require('./projects.validation');
+const { normalizeSubDomain } = require('../../shared/utils/url');
+const { sanitizeRepoPath } = require('../github/github.validation');
+const environmentsService = require('../environments/environments.service');
+const deploymentsService = require('../deployments/deployments.service');
+const { SUBDOMAIN_REGEX, PROJECT_NAME_MAX_LENGTH } = require('./projects.validation');
 const projectsRepository = require('./projects.repository');
+
+const SUBDOMAIN_VALIDATION_MESSAGE =
+    'Subdomain must be 3-63 characters, start and end with a lowercase letter or number, and contain only lowercase letters, numbers, and hyphens.';
 
 /**
  * Returns all projects owned by the authenticated user.
@@ -67,54 +73,203 @@ async function resolveProjectSubDomain(providedSubDomain) {
     return canonicalSub;
 }
 
+function normalizeRootDirectoryPath(rawRoot) {
+    const clean = sanitizeRepoPath(rawRoot || '');
+    return clean ? `/${clean}` : '/';
+}
+
 /**
- * Validates per-user name/repo uniqueness and global subdomain uniqueness, then creates the project.
+ * Validates repository ownership, uniqueness, and initial environment encryption,
+ * then creates the project + environment documents atomically and optionally starts a deployment.
  */
-async function createProjectForUser(userId, { name, gitURL, subDomain: providedSubDomain }) {
-    const canonicalGitURL = normalizeGithubUrl(gitURL);
-    if (!canonicalGitURL) {
+async function createProjectForUser(userId, input) {
+    const cleanRootDirectory = normalizeRootDirectoryPath(input.rootDirectory);
+    const trimmedName = input.name.trim();
+    const resolvedSubDomain = await resolveProjectSubDomain(input.subDomain);
+
+    const repo = await projectsRepository.findOwnedActiveRepository(userId, input.repositoryId);
+    if (!repo) {
         throw new AppError(
-            400,
-            'Please provide a valid GitHub repository URL (e.g. https://github.com/owner/repo)',
-            { payloadKey: 'error', includeStatus: false }
+            404,
+            'Selected GitHub repository was not found or access has been revoked.',
+            { field: 'repositoryId' }
         );
     }
 
-    const userProjects = await projectsRepository.findExistingByOwner(userId);
+    const existingName = await projectsRepository.findByOwnerAndNameInsensitive(userId, trimmedName);
+    if (existingName) {
+        throw new AppError(
+            409,
+            `You already have a project named '${existingName.name}'. Please choose a different project name.`,
+            { field: 'name', data: { existingProject: existingName } }
+        );
+    }
 
-    const duplicateName = userProjects.find(
-        (p) => p.name.trim().toLowerCase() === name.trim().toLowerCase()
+    // Build and encrypt environment documents before opening the database transaction
+    // so encryption configuration errors (503) abort cleanly without orphan rows.
+    const environmentDocuments = [];
+    for (const scope of ['PRODUCTION', 'PREVIEW', 'DEPLOYMENT']) {
+        const scopeVariables = input.envVars?.[scope]?.variables;
+        if (Array.isArray(scopeVariables) && scopeVariables.length > 0) {
+            environmentDocuments.push({
+                environmentType: scope,
+                variables: environmentsService.buildEnvironmentDocumentForCreate(scopeVariables),
+            });
+        }
+    }
+
+    let createdProject;
+    try {
+        createdProject = await projectsRepository.createProjectWithEnvironments({
+            repositoryId: repo.id,
+            environmentDocuments,
+            projectData: {
+                name: trimmedName,
+                subDomain: resolvedSubDomain,
+                ownerId: userId,
+                repositoryId: repo.id,
+                productionBranch: input.productionBranch ? input.productionBranch.trim() : null,
+                autoDeploy: input.autoDeploy !== false,
+                rootDirectory: cleanRootDirectory,
+                framework: input.framework || null,
+                installCommand: input.installCommand ?? null,
+                buildCommand: input.buildCommand ?? null,
+                outputDirectory: input.outputDirectory ?? null,
+                nodeVersion: input.nodeVersion || 'auto',
+            },
+        });
+    } catch (err) {
+        if (err?.code === 'P2002') {
+            throw new AppError(
+                409,
+                'A project with that name or subdomain already exists. Please adjust and try again.'
+            );
+        }
+        throw err;
+    }
+
+    let deployment = null;
+    let deploymentError = null;
+    if (input.deployNow !== false) {
+        try {
+            deployment = await deploymentsService.triggerDeployment(userId, createdProject.id);
+        } catch (err) {
+            deploymentError =
+                err?.message || 'Project was created, but triggering the initial deployment failed.';
+        }
+    }
+
+    return {
+        project: createdProject,
+        deployment,
+        ...(deploymentError ? { deploymentError } : {}),
+    };
+}
+
+function buildCandidateSubDomains(base) {
+    const cleanBase = normalizeSubDomain(base);
+    if (!cleanBase) return [];
+
+    const suffixes = ['2', 'app', 'web', '3', 'site'];
+    const candidates = [];
+    for (const suffix of suffixes) {
+        const maxPrefixLen = 63 - suffix.length - 1;
+        if (maxPrefixLen < 1) continue;
+        const prefix = cleanBase.slice(0, maxPrefixLen).replace(/-+$/g, '');
+        if (!prefix) continue;
+        const candidate = `${prefix}-${suffix}`;
+        if (SUBDOMAIN_REGEX.test(candidate) && !candidates.includes(candidate)) {
+            candidates.push(candidate);
+        }
+    }
+    return candidates;
+}
+
+async function checkNameAvailability(userId, rawName, excludeProjectId) {
+    const trimmed = String(rawName || '').trim();
+    if (!trimmed) {
+        return { value: '', valid: false, available: false, reason: 'Project name is required.' };
+    }
+    if (trimmed.length > PROJECT_NAME_MAX_LENGTH) {
+        return {
+            value: trimmed,
+            valid: false,
+            available: false,
+            reason: `Project name must be at most ${PROJECT_NAME_MAX_LENGTH} characters.`,
+        };
+    }
+
+    const existing = await projectsRepository.findByOwnerAndNameInsensitive(
+        userId,
+        trimmed,
+        excludeProjectId
     );
-    if (duplicateName) {
-        throw new AppError(
-            409,
-            `You already have a project named '${duplicateName.name}'. Please choose a different project name.`,
-            { field: 'name', data: { existingProject: duplicateName } }
-        );
+    return {
+        value: trimmed,
+        valid: true,
+        available: !existing,
+        reason: existing ? `You already have a project named '${existing.name}'.` : '',
+    };
+}
+
+async function checkSubDomainAvailability(rawSubDomain, excludeProjectId) {
+    const candidate = String(rawSubDomain || '').trim().toLowerCase();
+    const normalizedHint = normalizeSubDomain(candidate);
+
+    if (!SUBDOMAIN_REGEX.test(candidate)) {
+        return {
+            value: candidate,
+            valid: false,
+            available: false,
+            reason: SUBDOMAIN_VALIDATION_MESSAGE,
+            normalizedHint,
+            suggestions: [],
+        };
     }
 
-    const duplicateRepo = userProjects.find((p) => {
-        const normalizedExisting = normalizeGithubUrl(p.gitURL);
-        return normalizedExisting
-            ? normalizedExisting === canonicalGitURL
-            : p.gitURL.trim().toLowerCase() === canonicalGitURL;
-    });
-    if (duplicateRepo) {
-        throw new AppError(
-            409,
-            `You already have a project ('${duplicateRepo.name}') for this GitHub repository.`,
-            { field: 'gitURL', data: { existingProject: duplicateRepo } }
-        );
+    const existing = await projectsRepository.findIdBySubDomainExcluding(
+        candidate,
+        excludeProjectId
+    );
+    if (!existing) {
+        return {
+            value: candidate,
+            valid: true,
+            available: true,
+            reason: '',
+            normalizedHint: candidate,
+            suggestions: [],
+        };
     }
 
-    const resolvedSubDomain = await resolveProjectSubDomain(providedSubDomain);
+    const candidatePool = buildCandidateSubDomains(candidate);
+    const takenRows = await projectsRepository.findTakenSubDomains(candidatePool, excludeProjectId);
+    const takenSet = new Set(takenRows.map((row) => row.subDomain));
+    const suggestions = candidatePool.filter((slug) => !takenSet.has(slug)).slice(0, 3);
 
-    return projectsRepository.createProject({
-        name: name.trim(),
-        gitURL: canonicalGitURL,
-        subDomain: resolvedSubDomain,
-        ownerId: userId,
-    });
+    return {
+        value: candidate,
+        valid: true,
+        available: false,
+        reason: `Subdomain '${candidate}' already exists in the database.`,
+        normalizedHint: candidate,
+        suggestions,
+    };
+}
+
+/**
+ * Checks per-owner project name availability and global subdomain availability in Postgres.
+ */
+async function checkProjectAvailability(userId, { name, subDomain, excludeProjectId = null } = {}) {
+    const [nameResult, subDomainResult] = await Promise.all([
+        name ? checkNameAvailability(userId, name, excludeProjectId) : Promise.resolve(null),
+        subDomain ? checkSubDomainAvailability(subDomain, excludeProjectId) : Promise.resolve(null),
+    ]);
+
+    return {
+        name: nameResult,
+        subDomain: subDomainResult,
+    };
 }
 
 module.exports = {
@@ -122,4 +277,5 @@ module.exports = {
     getProjectForUser,
     generateUniqueSubDomain,
     createProjectForUser,
+    checkProjectAvailability,
 };

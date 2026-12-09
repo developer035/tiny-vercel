@@ -1,4 +1,4 @@
-const { createProjectSchema } = require('./projects.validation');
+const { createProjectSchema, availabilityQuerySchema } = require('./projects.validation');
 const projectsService = require('./projects.service');
 
 /**
@@ -67,14 +67,41 @@ async function createProject(req, res) {
     }
 
     try {
-        const project = await projectsService.createProjectForUser(req.userId, safeParseResult.data);
+        const result = await projectsService.createProjectForUser(req.userId, safeParseResult.data);
         return res.status(201).json({
             status: 'success',
-            data: { project },
+            data: result,
         });
     } catch (error) {
         if (error instanceof Error && !error.publicMessage) {
             error.publicMessage = 'Failed to create project in database';
+        }
+        throw error;
+    }
+}
+
+/**
+ * GET /projects/availability - Checks per-owner name and global subdomain availability in Postgres.
+ */
+async function checkAvailability(req, res) {
+    const parsed = availabilityQuerySchema.safeParse(req.query || {});
+    if (!parsed.success) {
+        return res.status(400).json({
+            status: 'error',
+            error: parsed.error.issues || parsed.error.errors,
+            message: parsed.error.issues?.[0]?.message || 'Invalid availability query parameters',
+        });
+    }
+
+    try {
+        const result = await projectsService.checkProjectAvailability(req.userId, parsed.data);
+        return res.json({
+            status: 'success',
+            data: result,
+        });
+    } catch (error) {
+        if (error instanceof Error && !error.publicMessage) {
+            error.publicMessage = 'Failed to check project availability';
         }
         throw error;
     }
@@ -85,4 +112,5 @@ module.exports = {
     getProject,
     generateSubdomain,
     createProject,
+    checkAvailability,
 };

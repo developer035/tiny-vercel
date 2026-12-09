@@ -35,10 +35,36 @@ function redactSensitiveText(input) {
     return output;
 }
 
+function shellQuote(value) {
+    return `'${String(value ?? "").replace(/'/g, `'\\''`)}'`;
+}
+
+function resolveWorkDir(repoPath, rawRootDir) {
+    const normalized = String(rawRootDir || "/").trim().replace(/^\/+|\/+$/g, "");
+    if (!normalized) return repoPath;
+    const segments = normalized.split("/").filter(Boolean);
+    if (segments.some((seg) => seg === ".." || seg === ".")) {
+        throw new Error(`Invalid BUILD_ROOT_DIRECTORY: ${rawRootDir}`);
+    }
+    const target = path.resolve(repoPath, ...segments);
+    const rel = path.relative(repoPath, target);
+    if (rel.startsWith("..") || path.isAbsolute(rel) || !fs.existsSync(target)) {
+        throw new Error(`Configured root directory '${rawRootDir}' does not exist in repository.`);
+    }
+    return target;
+}
+
 const workerStartTime = Date.now();
 const PROJECT_ID = process.env.PROJECT_ID;
 const DEPLOYMENT_ID = process.env.DEPLOYMENT_ID || "";
 const GIT_REPOSITORY_URL = process.env.GIT_REPOSITORY_URL;
+const GIT_BRANCH = (process.env.GIT_BRANCH || "").trim();
+const GIT_ACCESS_TOKEN = (process.env.GIT_ACCESS_TOKEN || "").trim();
+const BUILD_ROOT_DIRECTORY = (process.env.BUILD_ROOT_DIRECTORY || "/").trim();
+const FRAMEWORK = (process.env.FRAMEWORK || "").trim();
+if (GIT_ACCESS_TOKEN) {
+    registerSensitiveValues({ GIT_ACCESS_TOKEN });
+}
 
 // Aiven Apache Kafka configuration from environment variables
 const KAFKA_BROKER = process.env.KAFKA_BROKER;
@@ -448,7 +474,8 @@ async function init() {
     // =========================================================================
     // PHASE 2: Source Code Retrieval (Git Clone)
     // =========================================================================
-    publishLog(`[Step 1/5] Cloning repository: ${GIT_REPOSITORY_URL}...`, {
+    const branchLabel = GIT_BRANCH ? ` (branch: ${GIT_BRANCH})` : "";
+    publishLog(`[Step 1/5] Cloning repository: ${GIT_REPOSITORY_URL}${branchLabel}...`, {
         level: "step",
         stage: "source",
         category: "git"
@@ -459,11 +486,38 @@ async function init() {
         fs.rmSync(repoPath, { recursive: true, force: true });
     }
 
-    const cloneRes = await runStreamingCommand(`git clone --depth 1 "${GIT_REPOSITORY_URL}" "${repoPath}"`, {
-        cwd: __dirname,
-        stage: "source",
-        category: "git"
-    });
+    const cloneUrl =
+        GIT_ACCESS_TOKEN && GIT_REPOSITORY_URL.startsWith("https://")
+            ? GIT_REPOSITORY_URL.replace("https://", `https://x-access-token:${GIT_ACCESS_TOKEN}@`)
+            : GIT_REPOSITORY_URL;
+    const branchArg = GIT_BRANCH ? `--branch ${shellQuote(GIT_BRANCH)} --single-branch ` : "";
+
+    const cloneRes = await runStreamingCommand(
+        `git clone --depth 1 ${branchArg}${shellQuote(cloneUrl)} ${shellQuote(repoPath)}`,
+        {
+            cwd: __dirname,
+            stage: "source",
+            category: "git",
+            extraEnv: { GIT_TERMINAL_PROMPT: "0" }
+        }
+    );
+
+    // Strip ephemeral token from git config and parent env before user build code executes
+    if (GIT_ACCESS_TOKEN) {
+        require("child_process").spawnSync("git", ["remote", "set-url", "origin", GIT_REPOSITORY_URL], {
+            cwd: repoPath
+        });
+        delete process.env.GIT_ACCESS_TOKEN;
+    }
+
+    const workDir = resolveWorkDir(repoPath, BUILD_ROOT_DIRECTORY);
+    if (workDir !== repoPath) {
+        publishLog(`Using configured root directory: ${BUILD_ROOT_DIRECTORY}`, {
+            level: "info",
+            stage: "source",
+            category: "git"
+        });
+    }
 
     let commitSummary = "latest commit";
     try {
@@ -493,108 +547,6 @@ async function init() {
         category: "runtime"
     });
 
-    // Determine target Node version: env var -> .nvmrc -> .node-version -> default 20
-    let targetNodeVersion = "20";
-    let nodeSource = "default (20)";
-
-    if (process.env.NODE_VERSION) {
-        targetNodeVersion = process.env.NODE_VERSION.trim();
-        nodeSource = `environment variable ($NODE_VERSION=${targetNodeVersion})`;
-    } else {
-        const nvmrcPath = path.join(repoPath, ".nvmrc");
-        const nodeVersionPath = path.join(repoPath, ".node-version");
-
-        if (fs.existsSync(nvmrcPath)) {
-            const raw = fs.readFileSync(nvmrcPath, "utf-8").trim();
-            if (raw) {
-                targetNodeVersion = raw.replace(/^v/, "");
-                nodeSource = `.nvmrc (${targetNodeVersion})`;
-            }
-        } else if (fs.existsSync(nodeVersionPath)) {
-            const raw = fs.readFileSync(nodeVersionPath, "utf-8").trim();
-            if (raw) {
-                targetNodeVersion = raw.replace(/^v/, "");
-                nodeSource = `.node-version (${targetNodeVersion})`;
-            }
-        }
-    }
-
-    publishLog(`Configuring Node.js runtime via ${nodeSource}...`, {
-        level: "info",
-        stage: "environment",
-        category: "runtime"
-    });
-
-    // Install and switch to target Node version using FNM
-    await runStreamingCommand(`fnm install "${targetNodeVersion}" && fnm use "${targetNodeVersion}"`, {
-        cwd: repoPath,
-        stage: "environment",
-        category: "runtime"
-    });
-
-    // Verify active Node and npm versions
-    try {
-        const verCheck = require("child_process").spawnSync("/bin/bash", [
-            "-c",
-            `export FNM_DIR="/usr/local/fnm"; export PATH="/usr/local/fnm:$PATH"; eval "$(fnm env --shell bash)"; fnm use "${targetNodeVersion}" >/dev/null 2>&1 || true; echo -n "Node: $(node -v), NPM: $(npm -v)"`
-        ], { cwd: repoPath, encoding: "utf-8" });
-
-        if (verCheck.stdout && verCheck.stdout.trim()) {
-            publishLog(`Active runtime: ${verCheck.stdout.trim()}`, {
-                level: "info",
-                stage: "environment",
-                category: "runtime"
-            });
-        }
-    } catch {
-        // fallback
-    }
-
-    // Enable Corepack for Yarn and PNPM support
-    await runStreamingCommand(`if ! command -v corepack >/dev/null 2>&1; then npm install -g corepack; fi && corepack enable`, {
-        cwd: repoPath,
-        stage: "environment",
-        category: "runtime"
-    });
-
-    // Detect Package Manager & set default install / build commands
-    let PM = "npm";
-    let defaultInstall = "npm install";
-    let defaultBuild = "npm run build";
-
-    if (fs.existsSync(path.join(repoPath, "pnpm-lock.yaml"))) {
-        PM = "pnpm";
-        defaultInstall = "pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile";
-        defaultBuild = "pnpm run build";
-    } else if (fs.existsSync(path.join(repoPath, "yarn.lock"))) {
-        PM = "yarn";
-        defaultInstall = "yarn install --frozen-lockfile || yarn install";
-        defaultBuild = "yarn build";
-    } else if (fs.existsSync(path.join(repoPath, "package-lock.json"))) {
-        PM = "npm";
-        defaultInstall = "npm ci || npm install";
-        defaultBuild = "npm run build";
-    }
-
-    const installCmd = process.env.INSTALL_COMMAND || defaultInstall;
-    const buildCmd = process.env.BUILD_COMMAND || defaultBuild;
-
-    publishLog(`Detected package manager: ${PM}`, {
-        level: "info",
-        stage: "environment",
-        category: "dependencies"
-    });
-    publishLog(`Resolved install command: ${installCmd}`, {
-        level: "info",
-        stage: "environment",
-        category: "dependencies"
-    });
-    publishLog(`Resolved build command: ${buildCmd}`, {
-        level: "info",
-        stage: "environment",
-        category: "dependencies"
-    });
-
     // Resolve and decrypt user environment variables prior to dropping UID for install & build
     let userConfigVars = {};
     if (process.env.USER_CONFIG_ENV_JSON) {
@@ -609,6 +561,8 @@ async function init() {
             registerSensitiveValues(userSecureVars);
         }
     }
+    delete process.env.ENCRYPTION_PRIVATE_KEY;
+    delete process.env.USER_SECURE_ENV_JSON;
 
     const userBuildEnv = {
         ...userConfigVars,
@@ -623,95 +577,223 @@ async function init() {
         );
     }
 
+    const hasPackageJson = fs.existsSync(path.join(workDir, "package.json"));
+    const hasExplicitInstall = process.env.INSTALL_COMMAND !== undefined;
+    const hasExplicitBuild = process.env.BUILD_COMMAND !== undefined;
+    const explicitInstallCmd = hasExplicitInstall ? process.env.INSTALL_COMMAND.trim() : undefined;
+    const explicitBuildCmd = hasExplicitBuild ? process.env.BUILD_COMMAND.trim() : undefined;
+    const isStaticNoBuild =
+        (hasExplicitBuild && explicitBuildCmd === "") ||
+        (FRAMEWORK === "static" && !hasPackageJson && !hasExplicitBuild);
+
     if (typeof process.getuid === "function" && process.getuid() === 0) {
         fs.mkdirSync(`${BUILDER_HOME}/.runtime`, { recursive: true });
         fs.mkdirSync(`${BUILDER_HOME}/.npm`, { recursive: true });
         require("child_process").spawnSync("chown", ["-R", `${BUILDER_UID}:${BUILDER_GID}`, repoPath, BUILDER_HOME]);
     }
 
-    // =========================================================================
-    // PHASE 4: Dependency Installation
-    // =========================================================================
-    publishLog(`[Step 3/5] Installing project dependencies using ${PM}...`, {
-        level: "step",
-        stage: "install",
-        category: "dependencies"
-    });
-
-    const installRes = await runStreamingCommand(installCmd, {
-        cwd: repoPath,
-        stage: "install",
-        category: "dependencies",
-        nodeVersion: targetNodeVersion,
-        dropPrivileges: true,
-        sanitizedUserEnv: userBuildEnv
-    });
-
-    publishLog(`✔ Dependencies installed in ${(installRes.durationMs / 1000).toFixed(1)}s`, {
-        level: "info",
-        stage: "install",
-        category: "dependencies"
-    });
-
-    // =========================================================================
-    // PHASE 5: Project Build Execution
-    // =========================================================================
-    publishLog(`[Step 4/5] Building project...`, {
-        level: "step",
-        stage: "build",
-        category: "build"
-    });
-
-    let buildRes;
-    try {
-        buildRes = await runStreamingCommand(buildCmd, {
-            cwd: repoPath,
-            stage: "build",
-            category: "build",
-            nodeVersion: targetNodeVersion,
-            dropPrivileges: true,
-            sanitizedUserEnv: userBuildEnv
+    if (isStaticNoBuild) {
+        publishLog("Static site configuration detected — skipping Node setup, dependency install, and build.", {
+            level: "info",
+            stage: "environment",
+            category: "runtime"
         });
-    } catch (buildError) {
-        publishLog(`Build failed, retrying with legacy OpenSSL provider (--openssl-legacy-provider)...`, {
-            level: "warn",
+    } else {
+        // Determine target Node version: env var -> workDir/.nvmrc -> repoPath/.nvmrc -> default 20
+        let targetNodeVersion = "20";
+        let nodeSource = "default (20)";
+
+        if (process.env.NODE_VERSION && process.env.NODE_VERSION.trim().toLowerCase() !== "auto") {
+            targetNodeVersion = process.env.NODE_VERSION.trim();
+            nodeSource = `environment variable ($NODE_VERSION=${targetNodeVersion})`;
+        } else {
+            const nodeFiles = [
+                path.join(workDir, ".nvmrc"),
+                path.join(workDir, ".node-version"),
+                path.join(repoPath, ".nvmrc"),
+                path.join(repoPath, ".node-version"),
+            ];
+            const foundNodeFile = nodeFiles.find((candidate) => fs.existsSync(candidate));
+            if (foundNodeFile) {
+                const raw = fs.readFileSync(foundNodeFile, "utf-8").trim();
+                if (raw) {
+                    targetNodeVersion = raw.replace(/^v/, "");
+                    nodeSource = `${path.basename(foundNodeFile)} (${targetNodeVersion})`;
+                }
+            }
+        }
+
+        publishLog(`Configuring Node.js runtime via ${nodeSource}...`, {
+            level: "info",
+            stage: "environment",
+            category: "runtime"
+        });
+
+        // Install and switch to target Node version using FNM
+        await runStreamingCommand(`fnm install ${shellQuote(targetNodeVersion)} && fnm use ${shellQuote(targetNodeVersion)}`, {
+            cwd: workDir,
+            stage: "environment",
+            category: "runtime"
+        });
+
+        // Verify active Node and npm versions
+        try {
+            const verCheck = require("child_process").spawnSync("/bin/bash", [
+                "-c",
+                `export FNM_DIR="/usr/local/fnm"; export PATH="/usr/local/fnm:$PATH"; eval "$(fnm env --shell bash)"; fnm use ${shellQuote(targetNodeVersion)} >/dev/null 2>&1 || true; echo -n "Node: $(node -v), NPM: $(npm -v)"`
+            ], { cwd: workDir, encoding: "utf-8" });
+
+            if (verCheck.stdout && verCheck.stdout.trim()) {
+                publishLog(`Active runtime: ${verCheck.stdout.trim()}`, {
+                    level: "info",
+                    stage: "environment",
+                    category: "runtime"
+                });
+            }
+        } catch {
+            // fallback
+        }
+
+        // Enable Corepack for Yarn and PNPM support
+        await runStreamingCommand(`if ! command -v corepack >/dev/null 2>&1; then npm install -g corepack; fi && corepack enable`, {
+            cwd: workDir,
+            stage: "environment",
+            category: "runtime"
+        });
+
+        // Detect Package Manager in workDir (or monorepo root) & set install/build commands
+        const hasLockfile = (file) =>
+            fs.existsSync(path.join(workDir, file)) || fs.existsSync(path.join(repoPath, file));
+
+        let PM = "npm";
+        let defaultInstall = "npm install";
+        let defaultBuild = "npm run build";
+
+        if (hasLockfile("pnpm-lock.yaml")) {
+            PM = "pnpm";
+            defaultInstall = "pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile";
+            defaultBuild = "pnpm run build";
+        } else if (hasLockfile("yarn.lock")) {
+            PM = "yarn";
+            defaultInstall = "yarn install --frozen-lockfile || yarn install";
+            defaultBuild = "yarn build";
+        } else if (hasLockfile("package-lock.json")) {
+            PM = "npm";
+            defaultInstall = "npm ci || npm install";
+            defaultBuild = "npm run build";
+        }
+
+        const installCmd = hasExplicitInstall ? explicitInstallCmd : defaultInstall;
+        const buildCmd = hasExplicitBuild ? explicitBuildCmd : defaultBuild;
+
+        publishLog(`Detected package manager: ${PM}`, {
+            level: "info",
+            stage: "environment",
+            category: "dependencies"
+        });
+        publishLog(`Resolved install command: ${installCmd || "(skipped)"}`, {
+            level: "info",
+            stage: "environment",
+            category: "dependencies"
+        });
+        publishLog(`Resolved build command: ${buildCmd}`, {
+            level: "info",
+            stage: "environment",
+            category: "dependencies"
+        });
+
+        // =====================================================================
+        // PHASE 4: Dependency Installation
+        // =====================================================================
+        if (installCmd) {
+            publishLog(`[Step 3/5] Installing project dependencies using ${PM}...`, {
+                level: "step",
+                stage: "install",
+                category: "dependencies"
+            });
+
+            const installRes = await runStreamingCommand(installCmd, {
+                cwd: workDir,
+                stage: "install",
+                category: "dependencies",
+                nodeVersion: targetNodeVersion,
+                dropPrivileges: true,
+                sanitizedUserEnv: userBuildEnv
+            });
+
+            publishLog(`✔ Dependencies installed in ${(installRes.durationMs / 1000).toFixed(1)}s`, {
+                level: "info",
+                stage: "install",
+                category: "dependencies"
+            });
+        } else {
+            publishLog("[Step 3/5] Skipping dependency installation (no install command configured).", {
+                level: "info",
+                stage: "install",
+                category: "dependencies"
+            });
+        }
+
+        // =====================================================================
+        // PHASE 5: Project Build Execution
+        // =====================================================================
+        publishLog(`[Step 4/5] Building project...`, {
+            level: "step",
             stage: "build",
             category: "build"
         });
 
-        // Retry with NODE_OPTIONS="--openssl-legacy-provider" for older webpack/crypto projects
-        buildRes = await runStreamingCommand(buildCmd, {
-            cwd: repoPath,
+        let buildRes;
+        try {
+            buildRes = await runStreamingCommand(buildCmd, {
+                cwd: workDir,
+                stage: "build",
+                category: "build",
+                nodeVersion: targetNodeVersion,
+                dropPrivileges: true,
+                sanitizedUserEnv: userBuildEnv
+            });
+        } catch (buildError) {
+            publishLog(`Build failed, retrying with legacy OpenSSL provider (--openssl-legacy-provider)...`, {
+                level: "warn",
+                stage: "build",
+                category: "build"
+            });
+
+            // Retry with NODE_OPTIONS="--openssl-legacy-provider" for older webpack/crypto projects
+            buildRes = await runStreamingCommand(buildCmd, {
+                cwd: workDir,
+                stage: "build",
+                category: "build",
+                nodeVersion: targetNodeVersion,
+                dropPrivileges: true,
+                sanitizedUserEnv: userBuildEnv,
+                extraEnv: {
+                    NODE_OPTIONS: "--openssl-legacy-provider"
+                }
+            });
+        }
+
+        publishLog(`✔ Build completed in ${(buildRes.durationMs / 1000).toFixed(1)}s`, {
+            level: "info",
             stage: "build",
-            category: "build",
-            nodeVersion: targetNodeVersion,
-            dropPrivileges: true,
-            sanitizedUserEnv: userBuildEnv,
-            extraEnv: {
-                NODE_OPTIONS: "--openssl-legacy-provider"
-            }
+            category: "build"
         });
     }
 
-    publishLog(`✔ Build completed in ${(buildRes.durationMs / 1000).toFixed(1)}s`, {
-        level: "info",
-        stage: "build",
-        category: "build"
-    });
-
-    // Determine output directory
-    let detectedOutputDir = process.env.OUTPUT_DIR;
+    // Determine output directory relative to workDir
+    let detectedOutputDir = (process.env.OUTPUT_DIR || "").trim();
     if (!detectedOutputDir) {
         for (const candidate of ["dist", "build", "out", "public"]) {
-            if (fs.existsSync(path.join(repoPath, candidate))) {
+            if (fs.existsSync(path.join(workDir, candidate))) {
                 detectedOutputDir = candidate;
                 break;
             }
         }
     }
 
-    // If still not found, check if repository root contains index.html
-    if (!detectedOutputDir && fs.existsSync(path.join(repoPath, "index.html"))) {
+    // If still not found, check if workDir root contains index.html
+    if (!detectedOutputDir && fs.existsSync(path.join(workDir, "index.html"))) {
         detectedOutputDir = ".";
     }
 
@@ -719,7 +801,11 @@ async function init() {
         throw new Error("Could not find a valid build output directory. Checked: dist, build, out, public. Ensure your build script produces one of these directories or set OUTPUT_DIR.");
     }
 
-    const distPath = path.resolve(repoPath, detectedOutputDir);
+    const distPath = path.resolve(workDir, detectedOutputDir);
+    const distRelToRepo = path.relative(repoPath, distPath);
+    if (distRelToRepo.startsWith("..") || path.isAbsolute(distRelToRepo)) {
+        throw new Error(`Invalid OUTPUT_DIR escaping repository root: ${detectedOutputDir}`);
+    }
     publishLog(`✔ Build output verified at: '${detectedOutputDir}'`, {
         level: "info",
         stage: "build",

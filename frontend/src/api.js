@@ -50,10 +50,10 @@ export function createApiClient(getToken) {
       return data?.data?.project || null;
     },
 
-    async createProject({ name, gitURL, subDomain }) {
+    async createProject(payload) {
       const res = await authFetch('/project', {
         method: 'POST',
-        body: JSON.stringify({ name, gitURL, subDomain }),
+        body: JSON.stringify(payload),
       });
       const data = await parseJsonSafe(res);
       if (!res.ok) {
@@ -64,7 +64,7 @@ export function createApiClient(getToken) {
         err.existingProject = data?.data?.existingProject || null;
         throw err;
       }
-      return data?.data?.project;
+      return data?.data;
     },
 
     async generateSubdomain() {
@@ -217,6 +217,19 @@ export function createApiClient(getToken) {
       const data = await parseJsonSafe(res);
       if (!res.ok) {
         throw new Error(extractErrorMessage(data, `Failed to save ${environmentType} environment (${res.status})`));
+      }
+      return data?.data;
+    },
+
+    async checkProjectAvailability({ name, subDomain, excludeProjectId } = {}) {
+      const params = new URLSearchParams();
+      if (name !== undefined && name !== '') params.set('name', name);
+      if (subDomain !== undefined && subDomain !== '') params.set('subDomain', subDomain);
+      if (excludeProjectId) params.set('excludeProjectId', excludeProjectId);
+      const res = await authFetch(`/projects/availability?${params.toString()}`);
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to check availability (${res.status})`));
       }
       return data?.data;
     },

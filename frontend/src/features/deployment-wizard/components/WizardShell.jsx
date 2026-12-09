@@ -1,13 +1,35 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, GitBranch, FolderTree } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, GitBranch, FolderTree, Globe, Loader2, Rocket } from 'lucide-react';
 import ProfileMenu from '../../../auth/ProfileMenu';
-import { DEFAULT_FRAMEWORK_PRESETS, WIZARD_STEPS } from '../wizardState';
+import {
+  DEFAULT_FRAMEWORK_PRESETS,
+  WIZARD_STEPS,
+  canProceedFromStep5,
+  validateWizardEnvScopes,
+} from '../wizardState';
 import { useWizard } from '../WizardContext';
 
-export default function WizardShell({ children, canContinue = false, continueHint = '' }) {
+export default function WizardShell({
+  children,
+  canContinue = false,
+  continueHint = '',
+  submittingMode = null,
+  onCreateOnly,
+  onCreateAndDeploy,
+  disableActions = false,
+}) {
   const { state, dispatch } = useWizard();
-  const { currentStep, selectedRepo, selectedBranch, selectedRootDirectory, framework, buildPresets, envVars } = state;
+  const {
+    currentStep,
+    selectedRepo,
+    selectedBranch,
+    selectedRootDirectory,
+    framework,
+    buildPresets,
+    envVars,
+    subDomain,
+  } = state;
 
   const totalEnvVars =
     (envVars?.PRODUCTION?.length || 0) +
@@ -68,14 +90,22 @@ export default function WizardShell({ children, canContinue = false, continueHin
               {WIZARD_STEPS.map((step, index) => {
                 const isActive = step.id === currentStep;
                 const isCompleted = step.id < currentStep;
+                const isBusy = Boolean(submittingMode);
                 const canClick =
+                  !isBusy &&
                   step.implemented &&
                   (step.id <= currentStep ||
                     (Boolean(selectedRepo) &&
                       (step.id === 2 ||
                         (step.id === 3 && (currentStep >= 2 || Boolean(selectedBranch))) ||
                         (step.id === 4 &&
-                          (currentStep >= 3 || Boolean(framework) || Boolean(selectedRootDirectory))))));
+                          (currentStep >= 3 || Boolean(framework) || Boolean(selectedRootDirectory))) ||
+                        (step.id === 5 &&
+                          !validateWizardEnvScopes(envVars) &&
+                          (currentStep >= 4 || Boolean(framework) || Boolean(selectedRootDirectory))) ||
+                        (step.id === 6 &&
+                          !validateWizardEnvScopes(envVars) &&
+                          canProceedFromStep5(state)))));
 
                 return (
                   <React.Fragment key={step.id}>
@@ -171,6 +201,12 @@ export default function WizardShell({ children, canContinue = false, continueHin
                     {totalEnvVars} {totalEnvVars === 1 ? 'env' : 'envs'}
                   </span>
                 )}
+                {currentStep >= 5 && subDomain && (
+                  <span className="hidden md:inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 max-w-[160px] truncate">
+                    <Globe className="h-3 w-3 text-zinc-500 shrink-0" />
+                    <span className="truncate">{subDomain}</span>
+                  </span>
+                )}
               </>
             ) : (
               <span className="text-zinc-500">Select a GitHub repository to begin initial project setup.</span>
@@ -181,8 +217,9 @@ export default function WizardShell({ children, canContinue = false, continueHin
             {currentStep > 1 ? (
               <button
                 type="button"
+                disabled={Boolean(submittingMode)}
                 onClick={() => dispatch({ type: 'PREV_STEP' })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white disabled:opacity-40 transition-colors"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back
@@ -196,7 +233,33 @@ export default function WizardShell({ children, canContinue = false, continueHin
               </Link>
             )}
 
-            {isAtImplementedBoundary ? (
+            {currentStep === 6 ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(submittingMode) || disableActions}
+                  onClick={onCreateOnly}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  {submittingMode === 'create' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>Create Project</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(submittingMode) || disableActions}
+                  onClick={onCreateAndDeploy}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  {submittingMode === 'deploy' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Rocket className="h-3.5 w-3.5" />
+                  )}
+                  <span>{submittingMode === 'deploy' ? 'Deploying...' : 'Create & Deploy'}</span>
+                </button>
+              </div>
+            ) : isAtImplementedBoundary ? (
               <div className="flex items-center gap-2">
                 <button
                   type="button"

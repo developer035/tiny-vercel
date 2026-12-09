@@ -22,6 +22,7 @@ import {
   canTransitionStatus,
 } from '../api';
 import { useApi } from '../hooks/useApi';
+import { useUnsavedChangesWarning } from '../hooks/useUnsavedChangesWarning';
 import { subscribeToDeploymentStatus } from '../socket';
 import { getAppUrl } from '../config';
 import { getProjectRepoLabel, getProjectRepoUrl } from '../utils/formatters';
@@ -153,12 +154,43 @@ export default function Project() {
     return () => clearInterval(timer);
   }, [id, hasActiveDeployment]);
 
+  const isAnyEnvDirty = ['PRODUCTION', 'PREVIEW', 'DEPLOYMENT'].some(
+    (scope) =>
+      serializeEnvList(draftEnvsByScope[scope]) !== serializeEnvList(savedEnvsByScope[scope])
+  );
+
+  const { allowNextNavigation } = useUnsavedChangesWarning(
+    isAnyEnvDirty,
+    'Changes made will not be saved. Leave without applying?'
+  );
+
+  const handleTabChange = (nextTab) => {
+    if (nextTab === activeTab) return;
+    if (activeTab === 'environments' && nextTab !== 'environments' && isAnyEnvDirty) {
+      const confirmed = window.confirm(
+        'Changes made will not be saved. Discard unapplied changes?'
+      );
+      if (!confirmed) return;
+      setDraftEnvsByScope(savedEnvsByScope);
+      setEnvsError('');
+      setEnvsSuccess('');
+    }
+    setActiveTab(nextTab);
+  };
+
   const handleDeploy = async () => {
     if (!project) return;
+    if (isAnyEnvDirty) {
+      const confirmed = window.confirm(
+        'Unapplied environment changes will not be saved. Deploy anyway?'
+      );
+      if (!confirmed) return;
+    }
     try {
       setDeploying(true);
       const res = await api.triggerDeploy(project.id);
       if (res?.deploymentId) {
+        allowNextNavigation();
         navigate(`/deployment/${res.deploymentId}`);
       } else {
         await loadData();
@@ -337,7 +369,7 @@ export default function Project() {
       <div className="flex items-center gap-6 border-b border-zinc-800/80 text-xs">
         <button
           type="button"
-          onClick={() => setActiveTab('overview')}
+          onClick={() => handleTabChange('overview')}
           className={`pb-3 font-medium border-b-2 transition-colors ${
             activeTab === 'overview'
               ? 'border-white text-white'
@@ -349,7 +381,7 @@ export default function Project() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('environments')}
+          onClick={() => handleTabChange('environments')}
           className={`inline-flex items-center gap-2 pb-3 font-medium border-b-2 transition-colors ${
             activeTab === 'environments'
               ? 'border-white text-white'

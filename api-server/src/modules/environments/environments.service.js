@@ -72,6 +72,49 @@ async function getEnvironmentsForProject(userId, projectId) {
 }
 
 /**
+ * Validates and encrypts variable entries into a storable JSONB document.
+ * Shared between initial project creation and subsequent environment updates.
+ */
+function buildEnvironmentDocument(items = [], existingDoc = {}, { allowKeepExisting = false } = {}) {
+    const nextDoc = {};
+
+    for (const item of items) {
+        if (item.kind === 'SECURE') {
+            const hasNewValue = item.value !== undefined && item.value !== null && String(item.value).length > 0;
+            if (allowKeepExisting && item.keepExisting && !hasNewValue) {
+                const prior = existingDoc[item.key];
+                if (!prior || prior.kind !== 'SECURE' || !prior.encryptedKey) {
+                    throw new AppError(
+                        400,
+                        `Cannot preserve SECURE variable '${item.key}': no previously saved secret exists`
+                    );
+                }
+                nextDoc[item.key] = prior;
+            } else {
+                if (!hasNewValue) {
+                    throw new AppError(400, `SECURE variable '${item.key}' requires a non-empty secret value`);
+                }
+                nextDoc[item.key] = encryptionService.encryptVariableValue(String(item.value));
+            }
+        } else {
+            nextDoc[item.key] = {
+                kind: 'CONFIG',
+                value: item.value !== undefined && item.value !== null ? String(item.value) : '',
+            };
+        }
+    }
+
+    return nextDoc;
+}
+
+/**
+ * Prepares encrypted environment JSONB data prior to transactional project creation.
+ */
+function buildEnvironmentDocumentForCreate(items = []) {
+    return buildEnvironmentDocument(items, {}, { allowKeepExisting: false });
+}
+
+/**
  * Replaces the full `variables` JSONB document for one `(projectId, environmentType)` scope.
  * Unchanged SECURE entries sent with `keepExisting: true` retain their existing encrypted envelopes.
  */
@@ -83,33 +126,7 @@ async function replaceEnvironmentDocument(userId, projectId, environmentType, it
             ? existingRow.variables
             : {};
 
-    const nextDoc = {};
-
-    for (const item of items) {
-        if (item.kind === 'SECURE') {
-            const hasNewValue = item.value !== undefined && item.value !== null;
-            if (item.keepExisting && !hasNewValue) {
-                const prior = existingDoc[item.key];
-                if (!prior || prior.kind !== 'SECURE' || !prior.encryptedKey) {
-                    throw new AppError(
-                        400,
-                        `Cannot preserve SECURE variable '${item.key}': no previously saved secret exists`
-                    );
-                }
-                nextDoc[item.key] = prior;
-            } else {
-                if (!hasNewValue || String(item.value).length === 0) {
-                    throw new AppError(400, `SECURE variable '${item.key}' requires a non-empty secret value`);
-                }
-                nextDoc[item.key] = encryptionService.encryptVariableValue(item.value);
-            }
-        } else {
-            nextDoc[item.key] = {
-                kind: 'CONFIG',
-                value: item.value !== undefined && item.value !== null ? String(item.value) : '',
-            };
-        }
-    }
+    const nextDoc = buildEnvironmentDocument(items, existingDoc, { allowKeepExisting: true });
 
     const saved = await environmentsRepository.upsertDocument(projectId, environmentType, nextDoc);
     return {
@@ -158,6 +175,7 @@ async function resolveBuildEnvironmentPayloads(projectId, baseType = 'PRODUCTION
 module.exports = {
     formatVariablesForClient,
     getEnvironmentsForProject,
+    buildEnvironmentDocumentForCreate,
     replaceEnvironmentDocument,
     resolveBuildEnvironmentPayloads,
 };

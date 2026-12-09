@@ -443,6 +443,25 @@ async function getFileContent(installationId, owner, repo, filePath, ref) {
 }
 
 /**
+ * Mints a short-lived GitHub App installation access token scoped to one repository when provided.
+ */
+async function createInstallationAccessToken(installationId, repoId = null) {
+    const app = await getGithubApp();
+    try {
+        const { data } = await app.octokit.rest.apps.createInstallationAccessToken({
+            installation_id: Number(installationId),
+            ...(repoId ? { repository_ids: [Number(repoId)] } : {}),
+        });
+        return {
+            token: data.token,
+            expiresAt: data.expires_at,
+        };
+    } catch (err) {
+        return mapOctokitError(err, 'Failed to create GitHub App repository clone token');
+    }
+}
+
+/**
  * Resets cached Octokit singleton instances (primarily for isolated test runs).
  */
 function resetGithubClientCache() {
@@ -467,5 +486,6 @@ module.exports = {
     getGitTree,
     getContentsDirectory,
     getFileContent,
+    createInstallationAccessToken,
     resetGithubClientCache,
 };

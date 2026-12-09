@@ -81,6 +81,13 @@ model Project {
   productionBranch String? @map("production_branch")
   autoDeploy       Boolean @default(true) @map("auto_deploy")
 
+  rootDirectory   String  @default("/") @map("root_directory")
+  framework       String?
+  installCommand  String? @map("install_command")
+  buildCommand    String? @map("build_command")
+  outputDirectory String? @map("output_directory")
+  nodeVersion     String? @map("node_version")
+
   Deployment   Deployment[]
   environments ProjectEnvironment[]
 
