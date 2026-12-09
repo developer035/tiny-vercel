@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - github-app
 
   workflow_dispatch:
 
