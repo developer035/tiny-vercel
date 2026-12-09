@@ -21,14 +21,21 @@ RUN curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "/usr/l
     fnm default 24
 
 # Enable corepack (adds yarn and pnpm support out of the box)
-RUN corepack enable
+RUN corepack enable && \
+    chmod -R a+rX /usr/local/fnm
+
+# Dedicated unprivileged UID for executing untrusted user install/build commands
+RUN groupadd -g 10001 builder && \
+    useradd -m -u 10001 -g 10001 -s /bin/bash builder && \
+    mkdir -p /tmp/builder-home && \
+    chown -R 10001:10001 /tmp/builder-home
 
 WORKDIR /home/app
 
 COPY package*.json ./
 RUN npm ci
 
-COPY main.sh script.js kafka.pem* kafca_ca.pem* Kafka*.pem* ./
+COPY main.sh script.js encryption.js kafka.pem* kafca_ca.pem* Kafka*.pem* ./
 
 # Dynamic Kafka CA certificate configuration (can receive PEM contents directly)
 ENV KAFKA_CA_CERT=""

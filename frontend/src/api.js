@@ -196,6 +196,30 @@ export function createApiClient(getToken) {
       }
       return data?.data;
     },
+
+    async fetchProjectEnvironments(projectId) {
+      const res = await authFetch(`/project/${encodeURIComponent(projectId)}/environments`);
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to load environment variables (${res.status})`));
+      }
+      return data?.data?.environments || { PRODUCTION: [], PREVIEW: [], DEPLOYMENT: [] };
+    },
+
+    async saveProjectEnvironment(projectId, environmentType, variables) {
+      const res = await authFetch(
+        `/project/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(environmentType)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ variables }),
+        }
+      );
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data, `Failed to save ${environmentType} environment (${res.status})`));
+      }
+      return data?.data;
+    },
   };
 }
 

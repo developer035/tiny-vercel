@@ -5,6 +5,7 @@ const { dispatchBuildJob } = require('../../integrations/cloud-run/cloud-run.ser
 const { resolveCaCertificateContent } = require('../../integrations/kafka/kafka.client');
 const { broadcastEvent } = require('../../integrations/socket/socket.server');
 const logsService = require('../logs/logs.service');
+const environmentsService = require('../environments/environments.service');
 const deploymentsRepository = require('./deployments.repository');
 
 const DEPLOYMENT_ALLOWED_FROM = {
@@ -132,13 +133,37 @@ function clearPendingStatusTimers() {
     deploymentStatusDebounce.clear();
 }
 
-function buildContainerEnv(project, deployment) {
+async function buildContainerEnv(project, deployment) {
     const containerEnv = [
         { name: 'GIT_REPOSITORY_URL', value: project.gitURL },
         { name: 'PROJECT_ID', value: project.subDomain },
         { name: 'PROJECT_UUID', value: project.id },
         { name: 'DEPLOYMENT_ID', value: deployment.id },
     ];
+
+    const baseEnvType =
+        deployment?.branch &&
+        project?.productionBranch &&
+        deployment.branch !== project.productionBranch
+            ? 'PREVIEW'
+            : 'PRODUCTION';
+
+    const { configVars, secureEnvelopes } =
+        await environmentsService.resolveBuildEnvironmentPayloads(project.id, baseEnvType);
+
+    if (Object.keys(configVars).length > 0) {
+        containerEnv.push({
+            name: 'USER_CONFIG_ENV_JSON',
+            value: JSON.stringify(configVars),
+        });
+    }
+
+    if (Object.keys(secureEnvelopes).length > 0) {
+        containerEnv.push({
+            name: 'USER_SECURE_ENV_JSON',
+            value: JSON.stringify(secureEnvelopes),
+        });
+    }
 
     if (env.kafka.broker) {
         containerEnv.push(
@@ -198,7 +223,7 @@ async function triggerDeployment(userId, projectId) {
             { stage: 'provisioning', category: 'container', level: 'step' }
         );
 
-        const containerEnv = buildContainerEnv(project, deployment);
+        const containerEnv = await buildContainerEnv(project, deployment);
 
         await dispatchBuildJob(containerEnv, {
             deploymentId: deployment.id,

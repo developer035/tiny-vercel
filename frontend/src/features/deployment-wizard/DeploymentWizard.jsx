@@ -4,6 +4,8 @@ import WizardShell from './components/WizardShell';
 import RepositorySelectStep from './components/RepositorySelectStep';
 import BranchAndRootStep from './components/BranchAndRootStep';
 import BuildSettingsStep from './components/BuildSettingsStep';
+import EnvVarsStep from './components/EnvVarsStep';
+import { validateWizardEnvScopes } from './wizardState';
 
 function WizardContent() {
   const { state } = useWizard();
@@ -23,6 +25,10 @@ function WizardContent() {
       state.framework === 'custom' ||
       Boolean(state.buildCommand.trim());
     canContinue = validOutput && validBuild;
+  } else if (state.currentStep === 4) {
+    const envError = validateWizardEnvScopes(state.envVars);
+    canContinue = !envError;
+    if (envError) continueHint = envError;
   }
 
   return (
@@ -30,6 +36,7 @@ function WizardContent() {
       {state.currentStep === 1 && <RepositorySelectStep />}
       {state.currentStep === 2 && <BranchAndRootStep />}
       {state.currentStep === 3 && <BuildSettingsStep />}
+      {state.currentStep === 4 && <EnvVarsStep />}
     </WizardShell>
   );
 }

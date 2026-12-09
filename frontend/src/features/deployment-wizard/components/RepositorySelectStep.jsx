@@ -279,9 +279,7 @@ export default function RepositorySelectStep() {
         <div className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-4 py-3 text-xs text-amber-300 flex items-center gap-2.5">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>
-            GitHub App environment credentials (<code className="font-mono">GITHUB_APP_ID</code>,{' '}
-            <code className="font-mono">GITHUB_APP_PRIVATE_KEY</code>) are not configured on{' '}
-            <code className="font-mono">api-server</code> yet. Database repository listing still works below.
+            GitHub App is not configured on the server yet. Previously synced repositories are shown below.
           </span>
         </div>
       )}
@@ -331,9 +329,8 @@ export default function RepositorySelectStep() {
 
       {/* Repository List Container */}
       <div className="rounded-lg border border-zinc-800 bg-[#0d0d10] overflow-hidden">
-        <div className="flex items-center justify-between border-b border-zinc-800/80 bg-[#111115] px-4 py-2.5 text-[11px] font-mono text-zinc-500">
-          <span>SYNCED GITHUB APP REPOSITORIES ({filteredRepos.length})</span>
-          <span>SOURCE: DATABASE</span>
+        <div className="flex items-center justify-between border-b border-zinc-800/80 bg-[#111115] px-4 py-2.5 text-xs font-medium text-zinc-400">
+          <span>Repositories ({filteredRepos.length})</span>
         </div>
 
         {loading || linkingCallback ? (

@@ -201,18 +201,13 @@ export default function Deployment() {
         </div>
       </div>
 
-      {/* High-Fidelity Terminal Log Box */}
+      {/* Terminal Log Viewer */}
       <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <TerminalIcon className="h-4 w-4 text-zinc-400" />
-            <h2 className="text-sm font-semibold text-zinc-200 tracking-tight">
-              Build & Container Execution Logs
-            </h2>
-          </div>
-          <span className="text-xs text-zinc-500 font-mono">
-            Stream: Kafka → ClickHouse → Socket.io
-          </span>
+        <div className="flex items-center gap-2">
+          <TerminalIcon className="h-4 w-4 text-zinc-400" />
+          <h2 className="text-sm font-semibold text-zinc-200 tracking-tight">
+            Deployment Logs
+          </h2>
         </div>
 
         <TerminalViewer

@@ -8,17 +8,14 @@ import {
   Copy,
   Check,
   Clock,
-  Layers,
   ChevronRight,
   ExternalLink,
-  GitCommit,
   AlertCircle,
-  Sliders
+  Lock,
 } from 'lucide-react';
 import GithubIcon from '../components/GithubIcon';
 import StatusBadge from '../components/StatusBadge';
 import PreviewFrame from '../components/PreviewFrame';
-import Modal from '../components/Modal';
 import EnvVarsEditor from '../components/EnvVarsEditor';
 import {
   isDeploymentActive,
@@ -28,6 +25,18 @@ import { useApi } from '../hooks/useApi';
 import { subscribeToDeploymentStatus } from '../socket';
 import { getAppUrl } from '../config';
 import { getProjectRepoLabel, getProjectRepoUrl } from '../utils/formatters';
+import { validateEnvVarsList } from '../features/deployment-wizard/wizardState';
+
+function serializeEnvList(list = []) {
+  return JSON.stringify(
+    list.map((item) => ({
+      key: String(item.key || ''),
+      kind: item.kind === 'SECURE' ? 'SECURE' : 'CONFIG',
+      value: item.kind === 'SECURE' && item.keepExisting ? null : String(item.value ?? ''),
+      keepExisting: Boolean(item.keepExisting),
+    }))
+  );
+}
 
 export default function Project() {
   const { id } = useParams();
@@ -39,11 +48,49 @@ export default function Project() {
   const [error, setError] = useState(null);
   const [deploying, setDeploying] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [isEnvsModalOpen, setIsEnvsModalOpen] = useState(false);
-  const [envs, setEnvs] = useState([
-    { key: 'NODE_ENV', value: 'production' }
-  ]);
-  const [savedNotification, setSavedNotification] = useState(false);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [envScope, setEnvScope] = useState('PRODUCTION');
+  const [savedEnvsByScope, setSavedEnvsByScope] = useState({
+    PRODUCTION: [],
+    PREVIEW: [],
+    DEPLOYMENT: [],
+  });
+  const [draftEnvsByScope, setDraftEnvsByScope] = useState({
+    PRODUCTION: [],
+    PREVIEW: [],
+    DEPLOYMENT: [],
+  });
+  const [envSearch, setEnvSearch] = useState('');
+  const [envsLoading, setEnvsLoading] = useState(false);
+  const [envsLoaded, setEnvsLoaded] = useState(false);
+  const [envsSaving, setEnvsSaving] = useState(false);
+  const [envsError, setEnvsError] = useState('');
+  const [envsSuccess, setEnvsSuccess] = useState('');
+
+  const loadEnvironments = async () => {
+    try {
+      setEnvsLoading(true);
+      setEnvsError('');
+      const envsData = await api.fetchProjectEnvironments(id);
+      const mapWithKeepExisting = (rows = []) =>
+        rows.map((row) => ({
+          ...row,
+          keepExisting: row.kind === 'SECURE' && row.persisted,
+        }));
+      const normalized = {
+        PRODUCTION: mapWithKeepExisting(envsData.PRODUCTION),
+        PREVIEW: mapWithKeepExisting(envsData.PREVIEW),
+        DEPLOYMENT: mapWithKeepExisting(envsData.DEPLOYMENT),
+      };
+      setSavedEnvsByScope(normalized);
+      setDraftEnvsByScope(normalized);
+      setEnvsLoaded(true);
+    } catch (err) {
+      setEnvsError(err.message || 'Failed to load environment variables');
+    } finally {
+      setEnvsLoading(false);
+    }
+  };
 
   const loadData = async (silent = false) => {
     const isSilent = silent === true;
@@ -61,6 +108,7 @@ export default function Project() {
 
   useEffect(() => {
     loadData();
+    loadEnvironments();
   }, [id]);
 
   // Real-time status updates via Socket.io
@@ -126,6 +174,57 @@ export default function Project() {
     navigator.clipboard.writeText(window.location.href);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const currentSavedList = savedEnvsByScope[envScope] || [];
+  const currentDraftList = draftEnvsByScope[envScope] || [];
+  const isCurrentScopeDirty = serializeEnvList(currentDraftList) !== serializeEnvList(currentSavedList);
+
+  const countsByScope = {
+    PRODUCTION: draftEnvsByScope.PRODUCTION?.length || 0,
+    PREVIEW: draftEnvsByScope.PREVIEW?.length || 0,
+    DEPLOYMENT: draftEnvsByScope.DEPLOYMENT?.length || 0,
+  };
+  const totalEnvCount =
+    (savedEnvsByScope.PRODUCTION?.length || 0) +
+    (savedEnvsByScope.PREVIEW?.length || 0) +
+    (savedEnvsByScope.DEPLOYMENT?.length || 0);
+
+  const handleApplyEnvironment = async () => {
+    const validationErr = validateEnvVarsList(currentDraftList);
+    if (validationErr) {
+      setEnvsError(validationErr);
+      setEnvsSuccess('');
+      return;
+    }
+
+    try {
+      setEnvsSaving(true);
+      setEnvsError('');
+      setEnvsSuccess('');
+
+      const payloadVariables = currentDraftList.map((item) => ({
+        key: String(item.key || '').trim(),
+        kind: item.kind === 'SECURE' ? 'SECURE' : 'CONFIG',
+        ...(item.kind === 'SECURE' && item.keepExisting
+          ? { keepExisting: true }
+          : { value: item.value ?? '', keepExisting: false }),
+      }));
+
+      const result = await api.saveProjectEnvironment(id, envScope, payloadVariables);
+      const updatedRows = (result?.variables || []).map((row) => ({
+        ...row,
+        keepExisting: row.kind === 'SECURE' && row.persisted,
+      }));
+
+      setSavedEnvsByScope((prev) => ({ ...prev, [envScope]: updatedRows }));
+      setDraftEnvsByScope((prev) => ({ ...prev, [envScope]: updatedRows }));
+      setEnvsSuccess(`Applied ${envScope} environment variables cleanly.`);
+    } catch (err) {
+      setEnvsError(err.message || 'Failed to save environment variables');
+    } finally {
+      setEnvsSaving(false);
+    }
   };
 
   if (loading && !project) {
@@ -224,15 +323,6 @@ export default function Project() {
           </button>
 
           <button
-            onClick={() => setIsEnvsModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors"
-            title="Edit Environment Variables"
-          >
-            <Sliders className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="hidden sm:inline">Edit Envs</span>
-          </button>
-
-          <button
             onClick={handleDeploy}
             disabled={deploying}
             className="flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-200 disabled:opacity-50 transition-colors shadow-sm"
@@ -243,121 +333,164 @@ export default function Project() {
         </div>
       </div>
 
-      {/* Website Live Preview Frame */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-zinc-300 tracking-tight">Website Preview</h2>
-        <PreviewFrame url={appUrl} subDomain={project.subDomain} />
-      </section>
+      {/* Project Section Tabs */}
+      <div className="flex items-center gap-6 border-b border-zinc-800/80 text-xs">
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          className={`pb-3 font-medium border-b-2 transition-colors ${
+            activeTab === 'overview'
+              ? 'border-white text-white'
+              : 'border-transparent text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          Overview
+        </button>
 
-      {/* Deployments History List */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-300 tracking-tight">
-            Deployments ({deployments.length})
-          </h2>
-          <span className="text-xs text-zinc-500 font-mono">Sorted chronologically</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => setActiveTab('environments')}
+          className={`inline-flex items-center gap-2 pb-3 font-medium border-b-2 transition-colors ${
+            activeTab === 'environments'
+              ? 'border-white text-white'
+              : 'border-transparent text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          <span>Environment Variables</span>
+          {totalEnvCount > 0 && (
+            <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-mono text-zinc-300">
+              {totalEnvCount}
+            </span>
+          )}
+        </button>
+      </div>
 
-        {deployments.length > 0 ? (
-          <div className="rounded-xl border border-zinc-800 bg-[#101014] overflow-hidden divide-y divide-zinc-800/60 font-mono text-xs">
-            {deployments.map((dep, index) => {
-              // Sequential deployment number: total - index
-              const deploymentNumber = deployments.length - index;
+      {activeTab === 'environments' ? (
+        <section className="space-y-4">
+          <div className="rounded-lg border border-zinc-800 bg-[#101014] px-4 py-3 flex items-start gap-2.5 text-xs text-zinc-400 leading-relaxed">
+            <Lock className="h-4 w-4 text-amber-400 mt-0.5 shrink-0" />
+            <span>
+              Changes apply as a full document per environment scope. <strong className="text-zinc-200">CONFIG</strong> values can be shown anytime with the eye toggle, while saved <strong className="text-zinc-200">SECURE</strong> values stay permanently hidden and are encrypted at rest for builds.
+            </span>
+          </div>
 
-              return (
-                <div
-                  key={dep.id}
-                  onClick={() => navigate(`/deployment/${dep.id}`)}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between p-4 hover:bg-zinc-900/60 transition-colors cursor-pointer gap-3 group"
+          {envsError && (
+            <div className="rounded-lg border border-rose-900/60 bg-rose-950/20 px-4 py-3 flex items-center justify-between gap-3 text-xs text-rose-300">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{envsError}</span>
+              </div>
+              {!envsLoaded && (
+                <button
+                  type="button"
+                  onClick={loadEnvironments}
+                  className="rounded border border-rose-800/70 px-2.5 py-1 text-[11px] hover:bg-rose-900/30"
                 >
-                  <div className="flex items-center gap-4">
-                    <span className="text-zinc-500 font-bold shrink-0 w-24">
-                      Deploy #{deploymentNumber}
-                    </span>
-
-                    <StatusBadge status={dep.status} />
-
-                    <div className="flex items-center gap-1.5 text-zinc-400 truncate max-w-xs text-[11px]">
-                      <GitCommit className="h-3.5 w-3.5 text-zinc-600" />
-                      <span className="text-zinc-500">commit:</span>
-                      <span className="text-zinc-400">main @ HEAD</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 text-zinc-500 text-[11px] justify-between sm:justify-end">
-                    <div className="flex items-center gap-1">
-                      <Clock className="h-3 w-3" />
-                      <span>{new Date(dep.createdAt).toLocaleString()}</span>
-                    </div>
-
-                    <div className="flex items-center gap-1 text-zinc-400 group-hover:text-white transition-colors">
-                      <span>View Logs</span>
-                      <ChevronRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-zinc-500 text-xs font-mono">
-            No deployments recorded yet. Click "Deploy Now" to launch your first build.
-          </div>
-        )}
-      </section>
-
-      {/* Edit Envs Modal (Placeholder) */}
-      <Modal
-        isOpen={isEnvsModalOpen}
-        onClose={() => {
-          setIsEnvsModalOpen(false);
-          setSavedNotification(false);
-        }}
-        title="Environment Variables"
-      >
-        <div className="space-y-4">
-          <EnvVarsEditor
-            envs={envs}
-            onChange={(updated) => {
-              setEnvs(updated);
-              setSavedNotification(false);
-            }}
-            badge="Placeholder Only • No Backend Persistence"
-          />
-
-          {savedNotification && (
-            <div className="rounded-lg border border-emerald-900/50 bg-emerald-950/30 p-2.5 text-xs text-emerald-400 flex items-center gap-2">
-              <Check className="h-4 w-4" />
-              <span>Saved in preview state (Placeholder — not persisted to database or build server yet).</span>
+                  Retry
+                </button>
+              )}
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80">
-            <span className="text-[11px] text-zinc-500 font-mono">
-              Changes apply to client preview only
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEnvsModalOpen(false);
-                  setSavedNotification(false);
-                }}
-                className="rounded-md border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => setSavedNotification(true)}
-                className="rounded-md bg-white px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-zinc-200 transition-colors"
-              >
-                Save
-              </button>
+          {envsSuccess && (
+            <div className="rounded-lg border border-emerald-900/60 bg-emerald-950/20 px-4 py-2.5 flex items-center gap-2 text-xs text-emerald-300">
+              <Check className="h-4 w-4 shrink-0" />
+              <span>{envsSuccess}</span>
             </div>
-          </div>
-        </div>
-      </Modal>
+          )}
+
+          {envsLoading && !envsLoaded ? (
+            <div className="rounded-xl border border-zinc-800 bg-[#0d0d10] p-6 space-y-3 animate-pulse">
+              {[1, 2, 3].map((row) => (
+                <div key={row} className="h-10 rounded-lg bg-zinc-900" />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-zinc-800 bg-[#0d0d10] p-4 sm:p-5">
+              <EnvVarsEditor
+                envs={currentDraftList}
+                environmentType={envScope}
+                onEnvironmentChange={(nextScope) => {
+                  setEnvScope(nextScope);
+                  setEnvsError('');
+                  setEnvsSuccess('');
+                }}
+                countsByScope={countsByScope}
+                searchQuery={envSearch}
+                onSearchChange={setEnvSearch}
+                badge={isCurrentScopeDirty ? 'Unsaved changes' : 'Synced'}
+                isDirty={isCurrentScopeDirty}
+                applying={envsSaving}
+                onApply={handleApplyEnvironment}
+                onChange={(updated) => {
+                  setEnvsSuccess('');
+                  setEnvsError('');
+                  setDraftEnvsByScope((prev) => ({
+                    ...prev,
+                    [envScope]: updated,
+                  }));
+                }}
+              />
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          {/* Website Live Preview Frame */}
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold text-zinc-300 tracking-tight">Website Preview</h2>
+            <PreviewFrame url={appUrl} subDomain={project.subDomain} />
+          </section>
+
+          {/* Deployments History List */}
+          <section className="space-y-4">
+            <h2 className="text-sm font-semibold text-zinc-300 tracking-tight">
+              Deployments ({deployments.length})
+            </h2>
+
+            {deployments.length > 0 ? (
+              <div className="rounded-xl border border-zinc-800 bg-[#101014] overflow-hidden divide-y divide-zinc-800/60 font-mono text-xs">
+                {deployments.map((dep, index) => {
+                  // Sequential deployment number: total - index
+                  const deploymentNumber = deployments.length - index;
+
+                  return (
+                    <div
+                      key={dep.id}
+                      onClick={() => navigate(`/deployment/${dep.id}`)}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between p-4 hover:bg-zinc-900/60 transition-colors cursor-pointer gap-3 group"
+                    >
+                      <div className="flex items-center gap-4">
+                        <span className="text-zinc-500 font-bold shrink-0 w-24">
+                          Deploy #{deploymentNumber}
+                        </span>
+
+                        <StatusBadge status={dep.status} />
+                      </div>
+
+                      <div className="flex items-center gap-4 text-zinc-500 text-[11px] justify-between sm:justify-end">
+                        <div className="flex items-center gap-1">
+                          <Clock className="h-3 w-3" />
+                          <span>{new Date(dep.createdAt).toLocaleString()}</span>
+                        </div>
+
+                        <div className="flex items-center gap-1 text-zinc-400 group-hover:text-white transition-colors">
+                          <span>View Logs</span>
+                          <ChevronRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-zinc-500 text-xs font-mono">
+                No deployments recorded yet. Click "Deploy Now" to launch your first build.
+              </div>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

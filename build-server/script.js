@@ -8,6 +8,32 @@ const {
 } = require("@aws-sdk/client-s3");
 const mime = require("mime-types");
 const { Kafka } = require("kafkajs");
+const { decryptSecureEnvMap } = require("./encryption");
+
+const BUILDER_UID = 10001;
+const BUILDER_GID = 10001;
+const BUILDER_HOME = "/tmp/builder-home";
+const SENSITIVE_VALUES = [];
+
+function registerSensitiveValues(secretMap) {
+    for (const val of Object.values(secretMap || {})) {
+        const str = typeof val === "string" ? val : String(val ?? "");
+        if (str.length >= 4 && !SENSITIVE_VALUES.includes(str)) {
+            SENSITIVE_VALUES.push(str);
+        }
+    }
+}
+
+function redactSensitiveText(input) {
+    if (!input || SENSITIVE_VALUES.length === 0) return input;
+    let output = String(input);
+    for (const secret of SENSITIVE_VALUES) {
+        if (output.includes(secret)) {
+            output = output.split(secret).join("***");
+        }
+    }
+    return output;
+}
 
 const workerStartTime = Date.now();
 const PROJECT_ID = process.env.PROJECT_ID;
@@ -117,7 +143,8 @@ function formatBytes(bytes) {
 }
 
 function publishLog(log, { stage = "build", category = "build", level = "info", meta = {} } = {}) {
-    const logStr = typeof log === "string" ? log : JSON.stringify(log);
+    const rawStr = typeof log === "string" ? log : JSON.stringify(log);
+    const logStr = redactSensitiveText(rawStr);
     console.log(logStr);
 
     if (!producer || !PROJECT_ID) return;
@@ -174,7 +201,7 @@ process.on("SIGINT", () => handleShutdown("SIGINT"));
  * Spawns a shell command in bash, ensuring FNM environment is loaded,
  * and streams stdout & stderr line-by-line to Kafka in real time.
  */
-function runStreamingCommand(command, { cwd = "/home/app", stage = "build", category = "build", extraEnv = {}, nodeVersion = null } = {}) {
+function runStreamingCommand(command, { cwd = "/home/app", stage = "build", category = "build", extraEnv = {}, nodeVersion = null, dropPrivileges = false, sanitizedUserEnv = null } = {}) {
     return new Promise((resolve, reject) => {
         const startTime = Date.now();
 
@@ -185,16 +212,37 @@ function runStreamingCommand(command, { cwd = "/home/app", stage = "build", cate
 
         publishLog(`⚡ ${command}`, { stage, category, level: "cmd" });
 
+        const canDropUid =
+            dropPrivileges &&
+            typeof process.getuid === "function" &&
+            process.getuid() === 0;
+
+        const baseChildEnv =
+            dropPrivileges && sanitizedUserEnv
+                ? {
+                      ...sanitizedUserEnv,
+                      ...extraEnv,
+                      FNM_DIR: "/usr/local/fnm",
+                      PATH: `/usr/local/fnm:/usr/local/fnm/aliases/default/bin:${process.env.PATH || "/usr/local/bin:/usr/bin:/bin"}`,
+                      HOME: BUILDER_HOME,
+                      XDG_RUNTIME_DIR: `${BUILDER_HOME}/.runtime`,
+                      npm_config_cache: `${BUILDER_HOME}/.npm`,
+                      CI: "true",
+                      FORCE_COLOR: "1",
+                  }
+                : {
+                      ...process.env,
+                      ...extraEnv,
+                      FNM_DIR: "/usr/local/fnm",
+                      PATH: `/usr/local/fnm:/usr/local/fnm/aliases/default/bin:${process.env.PATH || ""}`,
+                      CI: "true",
+                      FORCE_COLOR: "1",
+                  };
+
         const child = spawn("/bin/bash", ["-c", fullScript], {
             cwd,
-            env: {
-                ...process.env,
-                ...extraEnv,
-                FNM_DIR: "/usr/local/fnm",
-                PATH: `/usr/local/fnm:/usr/local/fnm/aliases/default/bin:${process.env.PATH || ""}`,
-                CI: "true",
-                FORCE_COLOR: "1"
-            }
+            env: baseChildEnv,
+            ...(canDropUid ? { uid: BUILDER_UID, gid: BUILDER_GID } : {}),
         });
 
         let stdoutBuffer = "";
@@ -547,6 +595,40 @@ async function init() {
         category: "dependencies"
     });
 
+    // Resolve and decrypt user environment variables prior to dropping UID for install & build
+    let userConfigVars = {};
+    if (process.env.USER_CONFIG_ENV_JSON) {
+        userConfigVars = JSON.parse(process.env.USER_CONFIG_ENV_JSON);
+    }
+
+    let userSecureVars = {};
+    if (process.env.USER_SECURE_ENV_JSON) {
+        const secureEnvelopes = JSON.parse(process.env.USER_SECURE_ENV_JSON);
+        if (Object.keys(secureEnvelopes).length > 0) {
+            userSecureVars = decryptSecureEnvMap(secureEnvelopes);
+            registerSensitiveValues(userSecureVars);
+        }
+    }
+
+    const userBuildEnv = {
+        ...userConfigVars,
+        ...userSecureVars,
+    };
+
+    const injectedCount = Object.keys(userBuildEnv).length;
+    if (injectedCount > 0) {
+        publishLog(
+            `Injected ${injectedCount} project environment variable${injectedCount === 1 ? "" : "s"} (${Object.keys(userSecureVars).length} secure)`,
+            { level: "info", stage: "environment", category: "runtime" }
+        );
+    }
+
+    if (typeof process.getuid === "function" && process.getuid() === 0) {
+        fs.mkdirSync(`${BUILDER_HOME}/.runtime`, { recursive: true });
+        fs.mkdirSync(`${BUILDER_HOME}/.npm`, { recursive: true });
+        require("child_process").spawnSync("chown", ["-R", `${BUILDER_UID}:${BUILDER_GID}`, repoPath, BUILDER_HOME]);
+    }
+
     // =========================================================================
     // PHASE 4: Dependency Installation
     // =========================================================================
@@ -560,7 +642,9 @@ async function init() {
         cwd: repoPath,
         stage: "install",
         category: "dependencies",
-        nodeVersion: targetNodeVersion
+        nodeVersion: targetNodeVersion,
+        dropPrivileges: true,
+        sanitizedUserEnv: userBuildEnv
     });
 
     publishLog(`✔ Dependencies installed in ${(installRes.durationMs / 1000).toFixed(1)}s`, {
@@ -584,7 +668,9 @@ async function init() {
             cwd: repoPath,
             stage: "build",
             category: "build",
-            nodeVersion: targetNodeVersion
+            nodeVersion: targetNodeVersion,
+            dropPrivileges: true,
+            sanitizedUserEnv: userBuildEnv
         });
     } catch (buildError) {
         publishLog(`Build failed, retrying with legacy OpenSSL provider (--openssl-legacy-provider)...`, {
@@ -599,6 +685,8 @@ async function init() {
             stage: "build",
             category: "build",
             nodeVersion: targetNodeVersion,
+            dropPrivileges: true,
+            sanitizedUserEnv: userBuildEnv,
             extraEnv: {
                 NODE_OPTIONS: "--openssl-legacy-provider"
             }

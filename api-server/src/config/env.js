@@ -48,6 +48,10 @@ const env = {
         clientId: process.env.GITHUB_APP_CLIENT_ID || '',
         clientSecret: process.env.GITHUB_APP_CLIENT_SECRET || '',
     },
+    encryption: {
+        publicKeyPath: process.env.ENCRYPTION_PUBLIC_KEY_PATH || '',
+        publicKey: process.env.ENCRYPTION_PUBLIC_KEY || '',
+    },
 };
 
 if (!env.clerk.secretKey) {

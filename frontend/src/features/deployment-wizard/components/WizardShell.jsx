@@ -7,7 +7,12 @@ import { useWizard } from '../WizardContext';
 
 export default function WizardShell({ children, canContinue = false, continueHint = '' }) {
   const { state, dispatch } = useWizard();
-  const { currentStep, selectedRepo, selectedBranch, selectedRootDirectory, framework, buildPresets } = state;
+  const { currentStep, selectedRepo, selectedBranch, selectedRootDirectory, framework, buildPresets, envVars } = state;
+
+  const totalEnvVars =
+    (envVars?.PRODUCTION?.length || 0) +
+    (envVars?.PREVIEW?.length || 0) +
+    (envVars?.DEPLOYMENT?.length || 0);
 
   const totalSteps = WIZARD_STEPS.length;
   const progressPercent = Math.round((currentStep / totalSteps) * 100);
@@ -67,7 +72,10 @@ export default function WizardShell({ children, canContinue = false, continueHin
                   step.implemented &&
                   (step.id <= currentStep ||
                     (Boolean(selectedRepo) &&
-                      (step.id === 2 || (step.id === 3 && (currentStep >= 2 || Boolean(selectedBranch))))));
+                      (step.id === 2 ||
+                        (step.id === 3 && (currentStep >= 2 || Boolean(selectedBranch))) ||
+                        (step.id === 4 &&
+                          (currentStep >= 3 || Boolean(framework) || Boolean(selectedRootDirectory))))));
 
                 return (
                   <React.Fragment key={step.id}>
@@ -99,11 +107,6 @@ export default function WizardShell({ children, canContinue = false, continueHin
                         {isCompleted ? <Check className="h-3 w-3" /> : step.id}
                       </span>
                       <span className="text-xs font-medium">{step.title}</span>
-                      {!step.implemented && (
-                        <span className="hidden lg:inline rounded border border-zinc-800 px-1 py-0.5 text-[9px] font-mono uppercase text-zinc-600">
-                          Next
-                        </span>
-                      )}
                     </button>
 
                     {index < WIZARD_STEPS.length - 1 && (
@@ -163,6 +166,11 @@ export default function WizardShell({ children, canContinue = false, continueHin
                     )?.label || framework}
                   </span>
                 )}
+                {totalEnvVars > 0 && (
+                  <span className="hidden md:inline-flex items-center rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+                    {totalEnvVars} {totalEnvVars === 1 ? 'env' : 'envs'}
+                  </span>
+                )}
               </>
             ) : (
               <span className="text-zinc-500">Select a GitHub repository to begin initial project setup.</span>
@@ -193,10 +201,10 @@ export default function WizardShell({ children, canContinue = false, continueHin
                 <button
                   type="button"
                   disabled
-                  title="Steps 4–6 (Environment, Advanced, Review & Create) will connect in the next phase"
+                  title="Coming soon"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-400 cursor-not-allowed"
                 >
-                  <span>{nextStepMeta?.title} (Next Phase)</span>
+                  <span>{nextStepMeta?.title} (Coming Soon)</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>

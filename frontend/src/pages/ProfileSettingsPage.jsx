@@ -31,7 +31,7 @@ export default function ProfileSettingsPage() {
               Profile Settings
             </h1>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Account details and preferences workspace
+              Account details
             </p>
           </div>
         </div>
@@ -55,10 +55,6 @@ export default function ProfileSettingsPage() {
             </p>
             <p className="text-xs text-zinc-400 truncate mt-0.5">{email}</p>
           </div>
-        </div>
-
-        <div className="mt-5 rounded-lg border border-dashed border-zinc-800 bg-zinc-900/30 p-4 text-xs text-zinc-400">
-          Profile settings sections and custom account controls will be added here.
         </div>
       </div>
     </div>

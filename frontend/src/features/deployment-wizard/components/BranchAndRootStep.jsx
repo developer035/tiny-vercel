@@ -4,7 +4,6 @@ import {
   FolderTree,
   Search,
   Check,
-  Sparkles,
   Lock,
   Globe,
   AlertCircle,
@@ -359,8 +358,7 @@ export default function BranchAndRootStep() {
                       {item.directory}
                     </span>
                     {item.recommended && (
-                      <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 shrink-0">
-                        <Sparkles className="h-2.5 w-2.5" />
+                      <span className="inline-flex items-center rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 shrink-0">
                         Recommended
                       </span>
                     )}

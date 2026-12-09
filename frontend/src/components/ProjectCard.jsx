@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Globe, Copy, Check, Clock, Layers } from 'lucide-react';
+import { ExternalLink, Globe, Copy, Check, Clock } from 'lucide-react';
 import GithubIcon from './GithubIcon';
 import StatusBadge from './StatusBadge';
 import { getAppUrl } from '../config';
@@ -70,12 +70,8 @@ export default function ProjectCard({ project }) {
         </div>
       </div>
 
-      {/* Footer info: stack & relative time */}
-      <div className="mt-3 flex items-center justify-between text-[11px] text-zinc-500">
-        <div className="flex items-center gap-1">
-          <Layers className="h-3 w-3" />
-          <span>Node.js / Vite</span>
-        </div>
+      {/* Footer info: relative time */}
+      <div className="mt-3 flex items-center text-[11px] text-zinc-500">
         <div className="flex items-center gap-1">
           <Clock className="h-3 w-3" />
           <span>{timeAgo(project.updatedAt || project.createdAt)}</span>

@@ -2,7 +2,6 @@ import React from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import GithubIcon from './GithubIcon';
 import ProfileMenu from '../auth/ProfileMenu';
-import { CONFIG } from '../config';
 
 export default function Layout({ children }) {
   const location = useLocation();
@@ -43,12 +42,6 @@ export default function Layout({ children }) {
           </div>
 
           <div className="flex items-center gap-3 text-xs">
-            {/* System Status Indicator */}
-            <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-full border border-zinc-800 bg-zinc-900/60 text-zinc-400 font-mono text-[11px]">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              API: {new URL(CONFIG.API_BASE_URL).port || '80'}
-            </div>
-
             <a
               href="https://github.com"
               target="_blank"
@@ -73,7 +66,7 @@ export default function Layout({ children }) {
       <footer className="border-t border-zinc-900 py-6 text-xs text-zinc-500">
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-4">
-            <span className="text-zinc-400">Tiny Vercel • Automated Cloud Deployment Engine</span>
+            <span className="text-zinc-400">Tiny Vercel</span>
             <span className="hidden sm:inline text-zinc-700">•</span>
             <div className="flex items-center gap-3">
               <Link to="/privacy" className="text-zinc-400 hover:text-zinc-200 transition-colors">
@@ -85,9 +78,6 @@ export default function Layout({ children }) {
               </Link>
             </div>
           </div>
-          <span className="font-mono text-[11px] text-zinc-500">
-            Proxy: {CONFIG.PROXY_PROTOCOL}://*.{CONFIG.PROXY_BASE_DOMAIN}
-          </span>
         </div>
       </footer>
     </div>

@@ -4,3 +4,8 @@ node_modules/
 !.env.example
 .git/
 npm-debug.log*
+private.pem
+public.pem
+*private*.pem
+encryption*.pem
+*.key

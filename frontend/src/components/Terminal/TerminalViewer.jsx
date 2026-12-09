@@ -175,17 +175,11 @@ export default function TerminalViewer({
     <div className="w-full rounded-xl border border-zinc-800 bg-[#09090b] shadow-2xl overflow-hidden flex flex-col font-mono text-xs">
       {/* Terminal Title Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#121215] px-4 py-2.5">
-        {/* Left: Traffic Dots & Identifier */}
+        {/* Left: Log Identifier */}
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded-full bg-red-500/80 inline-block" />
-            <span className="h-3 w-3 rounded-full bg-amber-500/80 inline-block" />
-            <span className="h-3 w-3 rounded-full bg-emerald-500/80 inline-block" />
-          </div>
-
-          <div className="flex items-center gap-2 text-zinc-400 font-semibold text-xs tracking-tight">
+          <div className="flex items-center gap-2 text-zinc-300 font-semibold text-xs tracking-tight">
             <Terminal className="h-3.5 w-3.5 text-zinc-500" />
-            <span>tiny-vercel-terminal</span>
+            <span>Logs</span>
             {deploymentId && (
               <span className="text-zinc-600 font-normal">
                 ~ {deploymentId.slice(0, 8)}
@@ -374,7 +368,7 @@ export default function TerminalViewer({
             </span>
           )}
         </div>
-        <span>Total lines: {logs.length} • ClickHouse Data Warehouse</span>
+        <span>Total lines: {logs.length}</span>
       </div>
     </div>
   );

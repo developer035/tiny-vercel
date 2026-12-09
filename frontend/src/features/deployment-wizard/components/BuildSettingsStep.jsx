@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Sparkles,
+  CheckCircle2,
+  Loader2,
   RotateCcw,
   ChevronDown,
   ChevronRight,
@@ -100,7 +101,11 @@ export default function BuildSettingsStep() {
       {/* Calm Auto-Detection Summary Banner */}
       <div className="rounded-lg border border-zinc-800 bg-[#101014] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-2.5">
-          <Sparkles className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+          {loading ? (
+            <Loader2 className="h-4 w-4 text-zinc-400 mt-0.5 shrink-0 animate-spin" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+          )}
           <div className="text-xs leading-relaxed">
             {loading ? (
               <span className="text-zinc-300">

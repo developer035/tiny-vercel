@@ -4,10 +4,44 @@ export const WIZARD_STEPS = [
   { id: 1, key: 'repository', title: 'Repository', description: 'Select a repository', implemented: true },
   { id: 2, key: 'branch-root', title: 'Branch & Root', description: 'Branch and root directory', implemented: true },
   { id: 3, key: 'framework-build', title: 'Build Settings', description: 'Confirm framework and build commands', implemented: true },
-  { id: 4, key: 'env-vars', title: 'Environment', description: 'Environment variables', implemented: false },
+  { id: 4, key: 'env-vars', title: 'Environment', description: 'Add CONFIG or SECURE environment variables', implemented: true },
   { id: 5, key: 'advanced', title: 'Advanced', description: 'Project slug and rules', implemented: false },
   { id: 6, key: 'review', title: 'Review & Create', description: 'Confirm setup', implemented: false },
 ];
+
+export const ENV_SCOPES = ['PRODUCTION', 'PREVIEW', 'DEPLOYMENT'];
+const ENV_KEY_REGEX = /^[A-Z_][A-Z0-9_]*$/;
+
+export function validateEnvVarsList(items = []) {
+  const seen = new Set();
+  for (const item of items) {
+    const key = String(item?.key || '').trim();
+    const hasVal = item?.value !== undefined && item?.value !== null && String(item.value).length > 0;
+    if (!key) {
+      return 'Every environment variable row must have a key name (or remove blank rows).';
+    }
+    if (!ENV_KEY_REGEX.test(key)) {
+      return `Invalid key '${key}'. Use uppercase letters, numbers, and underscores.`;
+    }
+    if (seen.has(key)) {
+      return `Duplicate variable key '${key}'.`;
+    }
+    seen.add(key);
+    if (item.kind === 'SECURE' && !item.keepExisting && !hasVal) {
+      return `SECURE variable '${key}' requires a secret value.`;
+    }
+  }
+  return '';
+}
+
+export function validateWizardEnvScopes(envVarsByScope = {}) {
+  for (const scope of ENV_SCOPES) {
+    const list = Array.isArray(envVarsByScope[scope]) ? envVarsByScope[scope] : [];
+    const err = validateEnvVarsList(list);
+    if (err) return `${scope}: ${err}`;
+  }
+  return '';
+}
 
 export const DEFAULT_FRAMEWORK_PRESETS = [
   { id: 'vite', label: 'Vite', buildCommand: 'npm run build', outputDirectory: 'dist' },
@@ -63,8 +97,12 @@ export const INITIAL_WIZARD_STATE = {
   buildDefaults: null,
   loadedBuildForKey: '', // `${repoId}:${branch}:${rootDirectory}`
   hasCustomBuildEdits: false,
-  // Step 4: Environment Variables (future step)
-  envVars: [],
+  // Step 4: Environment Variables
+  envVars: {
+    PRODUCTION: [],
+    PREVIEW: [],
+    DEPLOYMENT: [],
+  },
   // Step 5: Advanced Settings (future step)
   projectName: '',
   subDomain: '',
@@ -129,6 +167,7 @@ export function wizardReducer(state, action) {
         buildDefaults: null,
         loadedBuildForKey: '',
         hasCustomBuildEdits: false,
+        envVars: INITIAL_WIZARD_STATE.envVars,
         projectName: nextRepo.name || '',
       };
     }
@@ -320,6 +359,18 @@ export function wizardReducer(state, action) {
         outputDirectory: state.buildDefaults.outputDirectory,
         nodeVersion: state.buildDefaults.nodeVersion,
         hasCustomBuildEdits: false,
+      };
+    }
+
+    case 'UPDATE_ENV_VARS': {
+      const { environmentType, variables } = action.payload || {};
+      if (!ENV_SCOPES.includes(environmentType) || !Array.isArray(variables)) return state;
+      return {
+        ...state,
+        envVars: {
+          ...state.envVars,
+          [environmentType]: variables,
+        },
       };
     }
 
