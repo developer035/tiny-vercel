@@ -5,9 +5,7 @@ on:
   push:
     branches:
       - main
-      - node-version-manager
-      - realtime-logs
-      - clickhouse-implementation
+      - github-app
 
   workflow_dispatch:
 

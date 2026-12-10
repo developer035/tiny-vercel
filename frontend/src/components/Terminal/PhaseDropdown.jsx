@@ -67,7 +67,7 @@ export default function PhaseDropdown({
       return 'No log lines in this phase match the active filter.';
     }
     if (key === 'provisioning' && status === 'success') {
-      return 'Provisioning completed and handed off to build container (live dispatch logs are not persisted to ClickHouse).';
+      return 'Provisioning completed and handed off to the build container.';
     }
     if (status === 'skipped') {
       return 'Phase skipped because an earlier phase failed.';

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Globe, Copy, Check, Clock, Layers } from 'lucide-react';
+import { ExternalLink, Globe, Copy, Check, Clock } from 'lucide-react';
 import GithubIcon from './GithubIcon';
 import StatusBadge from './StatusBadge';
 import { getAppUrl } from '../config';
+import { getProjectRepoLabel, timeAgo } from '../utils/formatters';
 
 export default function ProjectCard({ project }) {
   const [copied, setCopied] = useState(false);
@@ -11,6 +12,7 @@ export default function ProjectCard({ project }) {
   const deployments = project.Deployment || [];
   const latestDeployment = deployments[0]; // sorted desc by backend
   const appUrl = getAppUrl(project.subDomain);
+  const repoLabel = getProjectRepoLabel(project);
 
   const handleCopy = (e) => {
     e.preventDefault();
@@ -18,18 +20,6 @@ export default function ProjectCard({ project }) {
     navigator.clipboard.writeText(appUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  };
-
-  const timeAgo = (dateStr) => {
-    if (!dateStr) return 'Recently';
-    const seconds = Math.floor((new Date() - new Date(dateStr)) / 1000);
-    if (seconds < 60) return `${seconds}s ago`;
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `${minutes}m ago`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h ago`;
-    const days = Math.floor(hours / 24);
-    return `${days}d ago`;
   };
 
   return (
@@ -48,7 +38,7 @@ export default function ProjectCard({ project }) {
       <div className="flex items-center gap-1.5 text-xs text-zinc-400 mb-4 truncate">
         <GithubIcon className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
         <span className="truncate hover:text-zinc-200 transition-colors">
-          {project.gitURL.replace(/^https?:\/\/github\.com\//, '')}
+          {repoLabel}
         </span>
       </div>
 
@@ -80,12 +70,8 @@ export default function ProjectCard({ project }) {
         </div>
       </div>
 
-      {/* Footer info: stack & relative time */}
-      <div className="mt-3 flex items-center justify-between text-[11px] text-zinc-500">
-        <div className="flex items-center gap-1">
-          <Layers className="h-3 w-3" />
-          <span>Node.js / Vite</span>
-        </div>
+      {/* Footer info: relative time */}
+      <div className="mt-3 flex items-center text-[11px] text-zinc-500">
         <div className="flex items-center gap-1">
           <Clock className="h-3 w-3" />
           <span>{timeAgo(project.updatedAt || project.createdAt)}</span>

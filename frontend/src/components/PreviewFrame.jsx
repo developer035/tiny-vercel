@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ExternalLink, RefreshCw, Globe, Shield } from 'lucide-react';
+import { ExternalLink, RefreshCw, Globe } from 'lucide-react';
 
 export default function PreviewFrame({ url, subDomain }) {
   const [key, setKey] = useState(0);
@@ -12,21 +12,14 @@ export default function PreviewFrame({ url, subDomain }) {
 
   return (
     <div className="w-full rounded-xl border border-zinc-800 bg-[#0e0e11] overflow-hidden shadow-2xl flex flex-col">
-      {/* Browser Chrome Header */}
-      <div className="flex items-center justify-between border-b border-zinc-800/80 bg-[#16161a] px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          {/* Traffic Dots */}
-          <div className="flex gap-1.5">
-            <span className="h-3 w-3 rounded-full bg-red-500/80 inline-block" />
-            <span className="h-3 w-3 rounded-full bg-amber-500/80 inline-block" />
-            <span className="h-3 w-3 rounded-full bg-emerald-500/80 inline-block" />
-          </div>
-        </div>
+      {/* Preview Header */}
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#16161a] px-4 py-2.5">
+        <span className="hidden sm:inline text-xs font-medium text-zinc-400">Preview</span>
 
         {/* URL Bar */}
         <div className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1 text-xs text-zinc-300 font-mono max-w-md w-full justify-center truncate">
-          <Shield className="h-3 w-3 text-emerald-400 shrink-0" />
-          <span className="text-zinc-500 truncate">{url || 'http://localhost'}</span>
+          <Globe className="h-3 w-3 text-zinc-500 shrink-0" />
+          <span className="text-zinc-400 truncate">{url || 'Preview unavailable'}</span>
         </div>
 
         {/* Action Controls */}
@@ -71,7 +64,7 @@ export default function PreviewFrame({ url, subDomain }) {
         {loading && url && (
           <div className="absolute inset-0 bg-zinc-950/80 backdrop-blur-2xs flex flex-col items-center justify-center gap-3 text-xs text-zinc-400">
             <RefreshCw className="h-5 w-5 animate-spin text-zinc-300" />
-            <span className="font-mono">Connecting to Reverse Proxy...</span>
+            <span>Loading preview...</span>
           </div>
         )}
       </div>
