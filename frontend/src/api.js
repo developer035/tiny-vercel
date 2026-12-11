@@ -15,6 +15,14 @@ function extractErrorMessage(data, fallback) {
   return data.error?.[0]?.message || data.message || data.error || fallback;
 }
 
+function buildApiError(res, data, fallback) {
+  const err = new Error(extractErrorMessage(data, fallback));
+  err.status = res.status;
+  err.field = data?.field || null;
+  err.existingProject = data?.data?.existingProject || null;
+  return err;
+}
+
 /**
  * Creates an authenticated API client that attaches Clerk session Bearer JWTs.
  */
@@ -31,69 +39,73 @@ export function createApiClient(getToken) {
     });
   }
 
+  async function requestJson(path, options, fallbackMessage) {
+    const res = await authFetch(path, options);
+    const data = await parseJsonSafe(res);
+    if (!res.ok) {
+      throw buildApiError(res, data, fallbackMessage(res.status));
+    }
+    return data;
+  }
+
   return {
     async fetchProjects() {
-      const res = await authFetch('/projects');
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to fetch projects (${res.status})`));
-      }
+      const data = await requestJson(
+        '/projects',
+        undefined,
+        (status) => `Failed to fetch projects (${status})`
+      );
       return data?.data?.projects || [];
     },
 
     async fetchProject(id) {
-      const res = await authFetch(`/project/${id}`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to fetch project (${res.status})`));
-      }
+      const data = await requestJson(
+        `/project/${id}`,
+        undefined,
+        (status) => `Failed to fetch project (${status})`
+      );
       return data?.data?.project || null;
     },
 
     async createProject(payload) {
-      const res = await authFetch('/project', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        const errorMsg = extractErrorMessage(data, 'Failed to create project');
-        const err = new Error(errorMsg);
-        err.status = res.status;
-        err.field = data?.field || null;
-        err.existingProject = data?.data?.existingProject || null;
-        throw err;
-      }
+      const data = await requestJson(
+        '/project',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+        () => 'Failed to create project'
+      );
       return data?.data;
     },
 
     async generateSubdomain() {
-      const res = await authFetch('/slug/generate');
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, 'Failed to generate subdomain'));
-      }
+      const data = await requestJson(
+        '/slug/generate',
+        undefined,
+        () => 'Failed to generate subdomain'
+      );
       return data?.data?.subDomain || '';
     },
 
     async triggerDeploy(projectId) {
-      const res = await authFetch('/deploy', {
-        method: 'POST',
-        body: JSON.stringify({ projectId }),
-      });
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, 'Failed to trigger deployment'));
-      }
+      const data = await requestJson(
+        '/deploy',
+        {
+          method: 'POST',
+          body: JSON.stringify({ projectId }),
+        },
+        () => 'Failed to trigger deployment'
+      );
       return data?.data;
     },
 
     async fetchDeployment(id) {
-      const res = await authFetch(`/deployment/${id}`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to fetch deployment (${res.status})`));
-      }
+      const data = await requestJson(
+        `/deployment/${id}`,
+        undefined,
+        (status) => `Failed to fetch deployment (${status})`
+      );
       return data?.data?.deployment || null;
     },
 
@@ -109,54 +121,54 @@ export function createApiClient(getToken) {
 
     async fetchGithubInstallations(redirectUri) {
       const qs = redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : '';
-      const res = await authFetch(`/api/github/installations${qs}`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to load GitHub connection (${res.status})`));
-      }
+      const data = await requestJson(
+        `/api/github/installations${qs}`,
+        undefined,
+        (status) => `Failed to load GitHub connection (${status})`
+      );
       return data?.data;
     },
 
     async linkGithubInstallation({ installationId, code, redirectUri }) {
-      const res = await authFetch('/api/github/installations/callback', {
-        method: 'POST',
-        body: JSON.stringify({ installationId, code, redirectUri }),
-      });
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to link GitHub installation (${res.status})`));
-      }
+      const data = await requestJson(
+        '/api/github/installations/callback',
+        {
+          method: 'POST',
+          body: JSON.stringify({ installationId, code, redirectUri }),
+        },
+        (status) => `Failed to link GitHub installation (${status})`
+      );
       return data?.data;
     },
 
     async fetchGithubRepositories(redirectUri) {
       const qs = redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : '';
-      const res = await authFetch(`/api/github/repositories${qs}`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to fetch repositories (${res.status})`));
-      }
+      const data = await requestJson(
+        `/api/github/repositories${qs}`,
+        undefined,
+        (status) => `Failed to fetch repositories (${status})`
+      );
       return data?.data;
     },
 
     async refreshGithubRepositories(redirectUri) {
-      const res = await authFetch('/api/github/repositories/refresh', {
-        method: 'POST',
-        body: JSON.stringify({ redirectUri }),
-      });
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to refresh repositories (${res.status})`));
-      }
+      const data = await requestJson(
+        '/api/github/repositories/refresh',
+        {
+          method: 'POST',
+          body: JSON.stringify({ redirectUri }),
+        },
+        (status) => `Failed to refresh repositories (${status})`
+      );
       return data?.data;
     },
 
     async fetchRepoBranches(repoId) {
-      const res = await authFetch(`/api/github/repositories/${encodeURIComponent(repoId)}/branches`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to fetch repository branches (${res.status})`));
-      }
+      const data = await requestJson(
+        `/api/github/repositories/${encodeURIComponent(repoId)}/branches`,
+        undefined,
+        (status) => `Failed to fetch repository branches (${status})`
+      );
       return data?.data;
     },
 
@@ -166,21 +178,21 @@ export function createApiClient(getToken) {
       if (path) params.set('path', path);
       if (treeSha) params.set('treeSha', treeSha);
       const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await authFetch(`/api/github/repositories/${encodeURIComponent(repoId)}/tree${qs}`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to load repository files (${res.status})`));
-      }
+      const data = await requestJson(
+        `/api/github/repositories/${encodeURIComponent(repoId)}/tree${qs}`,
+        undefined,
+        (status) => `Failed to load repository files (${status})`
+      );
       return data?.data;
     },
 
     async detectRepoPackageJson(repoId, branch) {
       const qs = branch ? `?branch=${encodeURIComponent(branch)}` : '';
-      const res = await authFetch(`/api/github/repositories/${encodeURIComponent(repoId)}/package-json${qs}`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to scan package.json files (${res.status})`));
-      }
+      const data = await requestJson(
+        `/api/github/repositories/${encodeURIComponent(repoId)}/package-json${qs}`,
+        undefined,
+        (status) => `Failed to scan package.json files (${status})`
+      );
       return data?.data;
     },
 
@@ -189,35 +201,32 @@ export function createApiClient(getToken) {
       if (branch) params.set('branch', branch);
       if (root) params.set('root', root);
       const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await authFetch(`/api/github/repositories/${encodeURIComponent(repoId)}/build-settings${qs}`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to detect build settings (${res.status})`));
-      }
+      const data = await requestJson(
+        `/api/github/repositories/${encodeURIComponent(repoId)}/build-settings${qs}`,
+        undefined,
+        (status) => `Failed to detect build settings (${status})`
+      );
       return data?.data;
     },
 
     async fetchProjectEnvironments(projectId) {
-      const res = await authFetch(`/project/${encodeURIComponent(projectId)}/environments`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to load environment variables (${res.status})`));
-      }
+      const data = await requestJson(
+        `/project/${encodeURIComponent(projectId)}/environments`,
+        undefined,
+        (status) => `Failed to load environment variables (${status})`
+      );
       return data?.data?.environments || { PRODUCTION: [], PREVIEW: [], DEPLOYMENT: [] };
     },
 
     async saveProjectEnvironment(projectId, environmentType, variables) {
-      const res = await authFetch(
+      const data = await requestJson(
         `/project/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(environmentType)}`,
         {
           method: 'PUT',
           body: JSON.stringify({ variables }),
-        }
+        },
+        (status) => `Failed to save ${environmentType} environment (${status})`
       );
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to save ${environmentType} environment (${res.status})`));
-      }
       return data?.data;
     },
 
@@ -226,11 +235,11 @@ export function createApiClient(getToken) {
       if (name !== undefined && name !== '') params.set('name', name);
       if (subDomain !== undefined && subDomain !== '') params.set('subDomain', subDomain);
       if (excludeProjectId) params.set('excludeProjectId', excludeProjectId);
-      const res = await authFetch(`/projects/availability?${params.toString()}`);
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, `Failed to check availability (${res.status})`));
-      }
+      const data = await requestJson(
+        `/projects/availability?${params.toString()}`,
+        undefined,
+        (status) => `Failed to check availability (${status})`
+      );
       return data?.data;
     },
   };

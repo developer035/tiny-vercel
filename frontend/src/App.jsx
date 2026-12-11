@@ -3,6 +3,8 @@ import { createBrowserRouter, Outlet, useLocation } from 'react-router-dom';
 import AuthProvider from './auth/AuthProvider';
 import Layout from './components/Layout';
 import ProtectedRoute from './auth/ProtectedRoute';
+import NotFound from './components/errors/NotFound';
+import RouteErrorElement from './components/errors/RouteErrorElement';
 import AuthPage from './pages/AuthPage';
 import Home from './pages/Home';
 import DeploymentWizard from './features/deployment-wizard/DeploymentWizard';
@@ -31,6 +33,7 @@ function RootShell() {
 export const router = createBrowserRouter([
   {
     element: <RootShell />,
+    errorElement: <RouteErrorElement />,
     children: [
       {
         path: '/new',
@@ -42,6 +45,7 @@ export const router = createBrowserRouter([
       },
       {
         element: <Layout />,
+        errorElement: <RouteErrorElement />,
         children: [
           { path: '/sign-in/*', element: <AuthPage mode="sign-in" /> },
           { path: '/sign-up/*', element: <AuthPage mode="sign-up" /> },
@@ -80,6 +84,10 @@ export const router = createBrowserRouter([
             ),
           },
         ],
+      },
+      {
+        path: '*',
+        element: <NotFound />,
       },
     ],
   },

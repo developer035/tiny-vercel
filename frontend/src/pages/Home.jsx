@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, FolderGit2, Search, RefreshCw, AlertCircle } from 'lucide-react';
 import ProjectCard from '../components/ProjectCard';
+import ServerError from '../components/errors/ServerError';
 import {
   isDeploymentActive,
   canTransitionStatus,
@@ -25,7 +26,12 @@ export default function Home() {
       const data = await api.fetchProjects();
       setProjects(data);
     } catch (err) {
-      if (!isSilent) setError(err.message || 'Failed to load projects');
+      if (!isSilent) {
+        setError({
+          message: err?.message || 'Failed to load projects',
+          status: err?.status || (err?.name === 'TypeError' ? 503 : 500),
+        });
+      }
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -77,17 +83,50 @@ export default function Home() {
     const timer = setInterval(() => {
       loadProjects(true);
     }, 5000);
-    return () => clearInterval(timer);
+    if (error && projects.length === 0) {
+    return (
+      <ServerError
+        status={error.status}
+        message={error.message}
+        onRetry={() => loadProjects()}
+        fullScreen={false}
+      />
+    );
+  }
+
+  return () => clearInterval(timer);
   }, [hasActiveDeployments]);
 
   const filteredProjects = projects.filter((p) => {
     const q = search.toLowerCase();
+    if (error && projects.length === 0) {
     return (
+      <ServerError
+        status={error.status}
+        message={error.message}
+        onRetry={() => loadProjects()}
+        fullScreen={false}
+      />
+    );
+  }
+
+  return (
       p.name.toLowerCase().includes(q) ||
       getProjectRepoLabel(p).toLowerCase().includes(q) ||
       p.subDomain.toLowerCase().includes(q)
     );
   });
+
+  if (error && projects.length === 0) {
+    return (
+      <ServerError
+        status={error.status}
+        message={error.message}
+        onRetry={() => loadProjects()}
+        fullScreen={false}
+      />
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -135,7 +174,7 @@ export default function Home() {
       {error && (
         <div className="rounded-lg border border-rose-950/50 bg-rose-950/20 p-4 flex items-center gap-3 text-rose-400 text-xs">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
+          <span>{error.message || error}</span>
         </div>
       )}
 

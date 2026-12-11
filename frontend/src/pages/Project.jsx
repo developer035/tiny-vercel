@@ -14,6 +14,7 @@ import {
   Lock,
 } from 'lucide-react';
 import GithubIcon from '../components/GithubIcon';
+import ServerError from '../components/errors/ServerError';
 import StatusBadge from '../components/StatusBadge';
 import PreviewFrame from '../components/PreviewFrame';
 import EnvVarsEditor from '../components/EnvVarsEditor';
@@ -101,7 +102,12 @@ export default function Project() {
       const data = await api.fetchProject(id);
       setProject(data);
     } catch (err) {
-      if (!isSilent) setError(err.message || 'Failed to load project');
+      if (!isSilent) {
+        setError({
+          message: err?.message || 'Failed to load project',
+          status: err?.status || (err?.name === 'TypeError' ? 503 : 500),
+        });
+      }
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -269,16 +275,12 @@ export default function Project() {
 
   if (error || !project) {
     return (
-      <div className="rounded-xl border border-rose-950/50 bg-rose-950/20 p-8 text-center">
-        <AlertCircle className="h-8 w-8 text-rose-400 mx-auto mb-2" />
-        <h3 className="text-sm font-semibold text-rose-300">{error || 'Project not found'}</h3>
-        <Link
-          to="/"
-          className="mt-4 inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to Dashboard
-        </Link>
-      </div>
+      <ServerError
+        status={error?.status || 404}
+        message={error?.message || 'Project not found'}
+        onRetry={() => loadData()}
+        fullScreen={false}
+      />
     );
   }
 

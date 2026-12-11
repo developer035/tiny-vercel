@@ -21,6 +21,12 @@ function createApp() {
     }
 
     app.use(routes);
+    app.use((req, res) => {
+        res.status(404).json({
+            status: 'error',
+            message: 'Route not found',
+        });
+    });
     app.use(errorHandler);
 
     return app;
