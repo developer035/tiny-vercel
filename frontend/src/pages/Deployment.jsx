@@ -9,7 +9,7 @@ import {
 } from '../api';
 import { useApi } from '../hooks/useApi';
 import { subscribeToLogs, subscribeToDeploymentStatus } from '../socket';
-import { getAppUrl } from '../config';
+import { getAppHost, getAppUrl } from '../config';
 
 export default function Deployment() {
   const { deploymentId } = useParams();
@@ -150,6 +150,7 @@ export default function Deployment() {
   const project = deployment.project;
   const isLive = isDeploymentActive(deployment.status);
   const appUrl = getAppUrl(project?.subDomain);
+  const appHost = getAppHost(project?.subDomain);
 
   return (
     <div className="space-y-6">
@@ -187,7 +188,7 @@ export default function Deployment() {
                 rel="noreferrer"
                 className="text-emerald-400 hover:underline flex items-center gap-1"
               >
-                <span>{project?.subDomain}</span>
+                <span>{appHost}</span>
               </a>
             </div>
           </div>

@@ -1,7 +1,6 @@
-const fs = require('fs');
-const path = require('path');
 const env = require('../../config/env');
 const AppError = require('../../shared/errors/app-error');
+const { readEnvVar, resolvePathOrEnvValue } = require('../../shared/utils/env-secret');
 
 let octokitModulePromise = null;
 let cachedAppConfigKey = null;
@@ -16,29 +15,21 @@ function getOctokitModule() {
 }
 
 /**
- * Resolves the GitHub App PEM private key from inline env string or file path.
+ * Resolves the GitHub App PEM private key, preferring GITHUB_APP_PRIVATE_KEY_PATH when set
+ * and falling back to the inline GITHUB_APP_PRIVATE_KEY env value when no path is given.
  */
 function resolvePrivateKey() {
-    const inlineKey = env.github.privateKey || process.env.GITHUB_APP_PRIVATE_KEY || '';
-    if (inlineKey) {
-        const normalized = inlineKey.trim().replace(/\\n/g, '\n');
-        if (normalized.includes('BEGIN') && normalized.includes('PRIVATE KEY')) {
-            return normalized;
-        }
-    }
+    const keyPath = readEnvVar('GITHUB_APP_PRIVATE_KEY_PATH', env.github.privateKeyPath);
+    const inlineKey = readEnvVar('GITHUB_APP_PRIVATE_KEY', env.github.privateKey);
 
-    const keyPath = env.github.privateKeyPath || process.env.GITHUB_APP_PRIVATE_KEY_PATH || '';
-    if (!keyPath) return '';
-
-    const candidates = [path.resolve(keyPath), path.resolve(env.rootDir, keyPath)];
-    const found = candidates.find((candidate) => fs.existsSync(candidate));
-    if (!found) return '';
-
-    try {
-        return fs.readFileSync(found, 'utf-8');
-    } catch {
-        return '';
-    }
+    return (
+        resolvePathOrEnvValue({
+            pathValue: keyPath,
+            inlineValue: inlineKey,
+            rootDir: env.rootDir,
+            label: 'GitHub App private key',
+        }) || ''
+    );
 }
 
 /**

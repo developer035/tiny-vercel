@@ -2,6 +2,8 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, GitBranch, FolderTree, Globe, Loader2, Rocket } from 'lucide-react';
 import ProfileMenu from '../../../auth/ProfileMenu';
+import BrandLogo from '../../../components/BrandLogo';
+import { getAppHost, getAppUrl } from '../../../config';
 import {
   DEFAULT_FRAMEWORK_PRESETS,
   WIZARD_STEPS,
@@ -57,11 +59,7 @@ export default function WizardShell({
             </Link>
 
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-5 w-5 flex items-center justify-center shrink-0">
-                <svg viewBox="0 0 100 85" className="h-4 w-4 fill-white">
-                  <polygon points="50,0 100,85 0,85" />
-                </svg>
-              </div>
+              <BrandLogo className="h-6 w-6" />
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs font-semibold tracking-tight text-white whitespace-nowrap">
                   New Project Setup
@@ -202,9 +200,12 @@ export default function WizardShell({
                   </span>
                 )}
                 {currentStep >= 5 && subDomain && (
-                  <span className="hidden md:inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 max-w-[160px] truncate">
+                  <span
+                    className="hidden md:inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 max-w-[260px] truncate"
+                    title={getAppUrl(subDomain)}
+                  >
                     <Globe className="h-3 w-3 text-zinc-500 shrink-0" />
-                    <span className="truncate">{subDomain}</span>
+                    <span className="truncate">{getAppHost(subDomain)}</span>
                   </span>
                 )}
               </>

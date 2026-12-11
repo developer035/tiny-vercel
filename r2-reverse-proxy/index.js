@@ -4,11 +4,49 @@ const {
     S3Client,
     GetObjectCommand
 } = require("@aws-sdk/client-s3");
-require("dotenv").config();
+require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 
 const app = express();
 const PORT = process.env.PORT || 8000;
+const BUCKET = process.env.R2_BUCKET || "tiny-vercel";
+const BASE_DOMAIN = normalizeBaseDomain(process.env.PROXY_BASE_DOMAIN || "");
+
+app.set("trust proxy", true);
+
+function normalizeBaseDomain(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    return raw
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//i, "")
+        .replace(/^\*?\./, "")
+        .replace(/\/+$/, "")
+        .replace(/:\d+$/, "");
+}
+
+function getRequestHost(req) {
+    const forwarded = req.headers["x-forwarded-host"];
+    const rawHost = Array.isArray(forwarded)
+        ? forwarded[0]
+        : forwarded || req.headers.host || req.hostname || "";
+    return String(rawHost).split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
+}
+
+function resolveSubdomain(req) {
+    const hostname = getRequestHost(req);
+    if (!hostname) return null;
+
+    if (BASE_DOMAIN) {
+        const suffix = `.${BASE_DOMAIN}`;
+        if (!hostname.endsWith(suffix)) return null;
+        const sub = hostname.slice(0, -suffix.length);
+        return sub || null;
+    }
+
+    const parts = hostname.split(".");
+    return parts.length > 1 ? parts[0] : hostname;
+}
 
 const s3 = new S3Client({
     region: "auto",
@@ -19,13 +57,17 @@ const s3 = new S3Client({
     }
 });
 
-const BUCKET = "tiny-vercel";
+app.get("/health", (req, res) => {
+    res.json({ status: "ok" });
+});
 
 app.get(/.*/, async (req, res) => {
     try {
         // 1. Resolve hostname
-        const hostname = req.hostname;
-        const subdomain = hostname.split(".")[0];
+        const subdomain = resolveSubdomain(req);
+        if (!subdomain) {
+            return res.status(404).send("Project subdomain not specified");
+        }
 
         // TODO: Replace with database lookup.
         const projectId = subdomain;
@@ -96,6 +138,15 @@ app.get(/.*/, async (req, res) => {
     }
 });
 
-app.listen(PORT, () => {
-    console.log(`Tiny Vercel Proxy running on ${PORT}`);
-});
+if (require.main === module) {
+    app.listen(PORT, () => {
+        console.log(`Tiny Vercel Proxy running on ${PORT}`);
+    });
+}
+
+module.exports = {
+    app,
+    normalizeBaseDomain,
+    getRequestHost,
+    resolveSubdomain,
+};

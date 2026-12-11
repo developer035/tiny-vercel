@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ExternalLink, RefreshCw, Globe } from 'lucide-react';
+import { getAppHost } from '../config';
 
 export default function PreviewFrame({ url, subDomain }) {
   const [key, setKey] = useState(0);
@@ -49,7 +50,7 @@ export default function PreviewFrame({ url, subDomain }) {
           <iframe
             key={key}
             src={url}
-            title={`Preview of ${subDomain}`}
+            title={`Preview of ${getAppHost(subDomain) || subDomain}`}
             className="w-full h-full border-none"
             onLoad={() => setLoading(false)}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ExternalLink, Globe, Copy, Check, Clock } from 'lucide-react';
 import GithubIcon from './GithubIcon';
 import StatusBadge from './StatusBadge';
-import { getAppUrl } from '../config';
+import { getAppHost, getAppUrl } from '../config';
 import { getProjectRepoLabel, timeAgo } from '../utils/formatters';
 
 export default function ProjectCard({ project }) {
@@ -12,6 +12,7 @@ export default function ProjectCard({ project }) {
   const deployments = project.Deployment || [];
   const latestDeployment = deployments[0]; // sorted desc by backend
   const appUrl = getAppUrl(project.subDomain);
+  const appHost = getAppHost(project.subDomain);
   const repoLabel = getProjectRepoLabel(project);
 
   const handleCopy = (e) => {
@@ -43,10 +44,13 @@ export default function ProjectCard({ project }) {
       </div>
 
       {/* Subdomain & Link section */}
-      <div className="flex items-center justify-between pt-3 border-t border-zinc-800/80 text-xs">
-        <div className="flex items-center gap-1.5 font-mono text-zinc-400 text-[11px] truncate max-w-[200px]">
+      <div className="flex items-center justify-between gap-2 pt-3 border-t border-zinc-800/80 text-xs">
+        <div
+          className="flex items-center gap-1.5 font-mono text-zinc-400 text-[11px] min-w-0 flex-1"
+          title={appUrl}
+        >
           <Globe className="h-3 w-3 text-zinc-500 shrink-0" />
-          <span className="truncate">{project.subDomain}</span>
+          <span className="truncate">{appHost}</span>
         </div>
 
         <div className="flex items-center gap-1">

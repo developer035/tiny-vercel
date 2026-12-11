@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import GithubIcon from './GithubIcon';
+import BrandLogo from './BrandLogo';
 import ProfileMenu from '../auth/ProfileMenu';
 
 export default function Layout({ children }) {
@@ -12,16 +13,8 @@ export default function Layout({ children }) {
       <header className="sticky top-0 z-40 w-full border-b border-zinc-800/80 bg-[#09090b]/80 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-6">
-            <Link to="/" className="flex items-center gap-2 group">
-              {/* Minimalist Vercel style triangle */}
-              <div className="h-6 w-6 flex items-center justify-center">
-                <svg
-                  viewBox="0 0 100 85"
-                  className="h-5 w-5 fill-white group-hover:opacity-80 transition-opacity"
-                >
-                  <polygon points="50,0 100,85 0,85" />
-                </svg>
-              </div>
+            <Link to="/" className="flex items-center gap-2.5 group">
+              <BrandLogo className="h-7 w-7 group-hover:opacity-85 transition-opacity" />
               <span className="font-semibold tracking-tight text-white text-sm">
                 Tiny Vercel
               </span>
@@ -66,7 +59,10 @@ export default function Layout({ children }) {
       <footer className="border-t border-zinc-900 py-6 text-xs text-zinc-500">
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-4">
-            <span className="text-zinc-400">Tiny Vercel</span>
+            <span className="inline-flex items-center gap-2 text-zinc-400">
+              <BrandLogo className="h-5 w-5" />
+              <span>Tiny Vercel</span>
+            </span>
             <span className="hidden sm:inline text-zinc-700">•</span>
             <div className="flex items-center gap-3">
               <Link to="/privacy" className="text-zinc-400 hover:text-zinc-200 transition-colors">

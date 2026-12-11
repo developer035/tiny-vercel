@@ -5,6 +5,11 @@ import { dark } from '@clerk/ui/themes';
  */
 export const clerkAppearance = {
   theme: dark,
+  options: {
+    logoImageUrl: '/favicon.png',
+    logoPlacement: 'inside',
+    logoLinkUrl: '/',
+  },
   variables: {
     colorPrimary: '#ffffff',
     colorPrimaryForeground: '#09090b',
@@ -18,6 +23,8 @@ export const clerkAppearance = {
   },
   elements: {
     card: 'border border-zinc-800/90 shadow-2xl bg-[#121214]',
+    logoBox: 'justify-center',
+    logoImage: 'rounded-xl border border-zinc-800/80 bg-[#010103]',
     headerTitle: 'text-white tracking-tight',
     headerSubtitle: 'text-zinc-400',
     socialButtonsBlockButton:

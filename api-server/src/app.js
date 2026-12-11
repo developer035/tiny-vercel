@@ -11,6 +11,7 @@ const routes = require('./routes');
 function createApp() {
     const app = express();
 
+    app.set('trust proxy', true);
     app.use(express.json());
     app.use(cors(expressCorsOptions));
 
