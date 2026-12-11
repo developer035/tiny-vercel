@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Clock, Globe, Shield, Terminal as TerminalIcon, AlertCircle, RefreshCw } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
+import ServerError from '../components/errors/ServerError';
 import TerminalViewer from '../components/Terminal/TerminalViewer';
 import {
   isDeploymentActive,
@@ -19,6 +20,7 @@ export default function Deployment() {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let isCancelled = false;
@@ -91,7 +93,10 @@ export default function Deployment() {
         }
       } catch (err) {
         if (!isCancelled) {
-          setError(err.message || 'Failed to load deployment');
+          setError({
+            message: err?.message || 'Failed to load deployment',
+            status: err?.status || (err?.name === 'TypeError' ? 503 : 500),
+          });
         }
       } finally {
         if (!isCancelled) {
@@ -107,7 +112,7 @@ export default function Deployment() {
       if (unsubscribeSocket) unsubscribeSocket();
       if (unsubscribeStatus) unsubscribeStatus();
     };
-  }, [deploymentId]);
+  }, [deploymentId, reloadKey]);
 
   // Lightweight polling fallback while deployment is active in case a WebSocket frame was missed
   useEffect(() => {
@@ -134,16 +139,12 @@ export default function Deployment() {
 
   if (error || !deployment) {
     return (
-      <div className="rounded-xl border border-rose-950/50 bg-rose-950/20 p-8 text-center">
-        <AlertCircle className="h-8 w-8 text-rose-400 mx-auto mb-2" />
-        <h3 className="text-sm font-semibold text-rose-300">{error || 'Deployment not found'}</h3>
-        <Link
-          to="/"
-          className="mt-4 inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to Dashboard
-        </Link>
-      </div>
+      <ServerError
+        status={error?.status || 404}
+        message={error?.message || 'Deployment not found'}
+        onRetry={() => setReloadKey((prev) => prev + 1)}
+        fullScreen={false}
+      />
     );
   }
 
