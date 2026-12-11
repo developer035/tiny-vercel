@@ -7,6 +7,7 @@ const { resolveCaCertificateContent } = require('../../integrations/kafka/kafka.
 const { broadcastEvent } = require('../../integrations/socket/socket.server');
 const logsService = require('../logs/logs.service');
 const environmentsService = require('../environments/environments.service');
+const { buildProxyUrl } = require('../../shared/utils/url');
 const deploymentsRepository = require('./deployments.repository');
 
 const DEPLOYMENT_ALLOWED_FROM = {
@@ -214,8 +215,8 @@ async function buildContainerEnv(project, deployment, gitAccessToken = null) {
             containerEnv.push({ name: 'KAFKA_SASL_MECHANISM', value: env.kafka.saslMechanism });
         }
 
-        // Resolve CA cert content dynamically so Cloud Run receives inline PEM data
-        const caContent = resolveCaCertificateContent(env.kafka.caCert || env.kafka.caPath);
+        // Resolve CA cert content dynamically (path first if set, otherwise inline env value)
+        const caContent = resolveCaCertificateContent();
         if (caContent) {
             containerEnv.push(
                 { name: 'KAFKA_CA_CERT', value: caContent },
@@ -326,7 +327,7 @@ async function triggerDeployment(userId, projectId) {
             deploymentId: deployment.id,
             projectId: project.id,
             subDomain: project.subDomain,
-            url: `http://${project.subDomain}.localhost:8000`,
+            url: buildProxyUrl(project.subDomain, env.proxy),
         };
     } catch (error) {
         if (createdDeploymentId) {

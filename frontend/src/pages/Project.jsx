@@ -24,7 +24,7 @@ import {
 import { useApi } from '../hooks/useApi';
 import { useUnsavedChangesWarning } from '../hooks/useUnsavedChangesWarning';
 import { subscribeToDeploymentStatus } from '../socket';
-import { getAppUrl } from '../config';
+import { getAppHost, getAppUrl } from '../config';
 import { getProjectRepoLabel, getProjectRepoUrl } from '../utils/formatters';
 import { validateEnvVarsList } from '../features/deployment-wizard/wizardState';
 
@@ -285,6 +285,7 @@ export default function Project() {
   const deployments = project.Deployment || [];
   const latestDeployment = deployments[0];
   const appUrl = getAppUrl(project.subDomain);
+  const appHost = getAppHost(project.subDomain);
 
   return (
     <div className="space-y-8">
@@ -326,10 +327,15 @@ export default function Project() {
 
             <span className="text-zinc-700">•</span>
 
-            <div className="flex items-center gap-1 text-zinc-400">
+            <a
+              href={appUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 text-zinc-300 hover:text-white hover:underline transition-colors"
+            >
               <Globe className="h-3.5 w-3.5 text-zinc-500" />
-              <span>{project.subDomain}</span>
-            </div>
+              <span>{appHost}</span>
+            </a>
           </div>
         </div>
 

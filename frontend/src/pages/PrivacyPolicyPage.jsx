@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Shield, Lock, Server, Database, Eye, Terminal } from 'lucide-react';
+import { CONFIG } from '../config';
 
 export default function PrivacyPolicyPage() {
   return (
@@ -93,7 +94,7 @@ export default function PrivacyPolicyPage() {
             <ul className="list-disc list-inside space-y-1.5 pl-2 text-zinc-400">
               <li>Cloning your specified GitHub repositories and executing build commands inside isolated sandboxes.</li>
               <li>Uploading compiled static bundles (HTML, JS, CSS, media) to Cloudflare R2 object storage.</li>
-              <li>Routing web traffic from custom subdomains (<code className="text-zinc-300 bg-zinc-900 px-1 py-0.5 rounded font-mono">*.tinyvercel.dev</code>) to deployed assets via our edge reverse proxy.</li>
+              <li>Routing web traffic from custom subdomains (<code className="text-zinc-300 bg-zinc-900 px-1 py-0.5 rounded font-mono">*.{CONFIG.PROXY_BASE_DOMAIN}</code>) to deployed assets via our edge reverse proxy.</li>
               <li>Rendering live deployment logs and execution phases in your project dashboard.</li>
               <li>Preventing malicious misuse, cryptocurrency mining, and unauthorized compute consumption.</li>
             </ul>

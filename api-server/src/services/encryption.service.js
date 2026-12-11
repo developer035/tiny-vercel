@@ -14,7 +14,7 @@ function encryptVariableValue(plaintext) {
     if (!publicKey) {
         throw new AppError(
             503,
-            'Environment encryption public key is not configured on this server (ENCRYPTION_PUBLIC_KEY_PATH missing)'
+            'Environment encryption public key is not configured on this server (set ENCRYPTION_PUBLIC_KEY_PATH or ENCRYPTION_PUBLIC_KEY)'
         );
     }
 

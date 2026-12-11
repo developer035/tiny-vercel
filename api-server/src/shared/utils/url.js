@@ -39,7 +39,32 @@ function normalizeSubDomain(raw) {
         .replace(/-+$/g, '');
 }
 
+/**
+ * Normalizes a wildcard or base proxy domain (strips protocol, leading "*." or ".", and trailing slashes).
+ */
+function normalizeBaseDomain(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    return raw
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//i, '')
+        .replace(/^\*?\./, '')
+        .replace(/\/+$/, '');
+}
+
+/**
+ * Builds the public deployment URL for a project's subdomain using configured proxy settings.
+ */
+function buildProxyUrl(subDomain, { protocol = 'https', baseDomain = 'tvdeploy.rohantewari.dev' } = {}) {
+    if (!subDomain) return '';
+    const cleanProtocol = String(protocol || 'https').trim().replace(/:\/?\/?$/, '') || 'https';
+    const cleanDomain = normalizeBaseDomain(baseDomain) || 'tvdeploy.rohantewari.dev';
+    return `${cleanProtocol}://${subDomain}.${cleanDomain}`;
+}
+
 module.exports = {
     normalizeGithubUrl,
     normalizeSubDomain,
+    normalizeBaseDomain,
+    buildProxyUrl,
 };

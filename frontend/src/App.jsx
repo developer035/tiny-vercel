@@ -1,5 +1,5 @@
-import React from 'react';
-import { createBrowserRouter, Outlet } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { createBrowserRouter, Outlet, useLocation } from 'react-router-dom';
 import AuthProvider from './auth/AuthProvider';
 import Layout from './components/Layout';
 import ProtectedRoute from './auth/ProtectedRoute';
@@ -12,13 +12,25 @@ import ProfileSettingsPage from './pages/ProfileSettingsPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import TermsOfServicePage from './pages/TermsOfServicePage';
 
+const APP_TITLE = 'Tiny Vercel';
+
+function RootShell() {
+  const location = useLocation();
+
+  useEffect(() => {
+    document.title = APP_TITLE;
+  }, [location.pathname, location.search, location.hash]);
+
+  return (
+    <AuthProvider>
+      <Outlet />
+    </AuthProvider>
+  );
+}
+
 export const router = createBrowserRouter([
   {
-    element: (
-      <AuthProvider>
-        <Outlet />
-      </AuthProvider>
-    ),
+    element: <RootShell />,
     children: [
       {
         path: '/new',

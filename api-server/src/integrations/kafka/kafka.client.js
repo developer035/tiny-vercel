@@ -1,7 +1,14 @@
-const fs = require('fs');
 const path = require('path');
 const { Kafka } = require('kafkajs');
 const env = require('../../config/env');
+const {
+    isPemContent,
+    normalizePemContent,
+    readEnvVar,
+    resolveExistingFilePath,
+    resolvePathOrEnvValue,
+} = require('../../shared/utils/env-secret');
+const fs = require('fs');
 
 const CERT_FILENAMES = ['kafca_ca.pem', 'Kafka_Ca.pem', 'kafka.pem'];
 
@@ -13,41 +20,43 @@ function buildFallbackCertPaths() {
     ];
 }
 
-function readFirstExistingFile(paths) {
-    const found = paths.find((candidate) => fs.existsSync(candidate));
-    if (!found) return null;
-    try {
-        return fs.readFileSync(found, 'utf-8');
-    } catch {
-        return null;
-    }
-}
-
 /**
- * Resolves Kafka SSL CA certificate PEM contents from inline env text or well-known PEM file paths.
+ * Resolves Kafka SSL CA certificate PEM contents.
+ * When no explicit input is passed, prefers KAFKA_CA_PATH if provided,
+ * otherwise takes the inline value from KAFKA_CA_CERT / KAFKA_CA_CONTENT / KAFKA_CA_PEM,
+ * falling back to well-known local PEM files only when neither is configured.
  */
 function resolveCaCertificateContent(input) {
-    const raw = input || env.kafka.caCert || env.kafka.caPath;
-    if (!raw) {
-        return readFirstExistingFile(buildFallbackCertPaths());
+    if (input !== undefined && input !== null && String(input).trim() !== '') {
+        const rawInput = String(input).trim();
+        if (isPemContent(rawInput)) {
+            return normalizePemContent(rawInput);
+        }
+        const resolved = resolveExistingFilePath(rawInput, env.rootDir, [
+            path.resolve(env.rootDir, path.basename(rawInput)),
+            ...buildFallbackCertPaths(),
+        ]);
+        return resolved ? fs.readFileSync(resolved, 'utf8') : null;
     }
 
-    let trimmed = raw.trim();
-    if (trimmed.includes('\\n')) {
-        trimmed = trimmed.replace(/\\n/g, '\n');
-    }
+    const caPath = readEnvVar('KAFKA_CA_PATH', env.kafka.caPath);
+    const caCert =
+        readEnvVar('KAFKA_CA_CERT', env.kafka.caCert) ||
+        readEnvVar('KAFKA_CA_CONTENT') ||
+        readEnvVar('KAFKA_CA_PEM');
 
-    if (trimmed.includes('BEGIN CERTIFICATE')) {
-        return trimmed;
-    }
+    const extraPathCandidates = caPath.trim()
+        ? [path.resolve(env.rootDir, path.basename(caPath.trim()))]
+        : [];
 
-    const candidatePaths = [
-        path.resolve(trimmed),
-        path.resolve(env.rootDir, trimmed),
-        path.resolve(env.rootDir, path.basename(trimmed)),
-        ...buildFallbackCertPaths(),
-    ];
-    return readFirstExistingFile(candidatePaths);
+    return resolvePathOrEnvValue({
+        pathValue: caPath,
+        inlineValue: caCert,
+        rootDir: env.rootDir,
+        extraPathCandidates,
+        fallbackPaths: buildFallbackCertPaths(),
+        label: 'Kafka CA certificate',
+    });
 }
 
 let kafkaConsumer = null;
@@ -57,7 +66,7 @@ if (env.kafka.broker) {
         .split(',')
         .map((broker) => broker.trim().replace(/^kafka:\/\//, ''));
 
-    const caCertContent = resolveCaCertificateContent(env.kafka.caCert || env.kafka.caPath);
+    const caCertContent = resolveCaCertificateContent();
     const sslConfig = caCertContent ? { ca: [caCertContent] } : true;
 
     const kafkaInstance = new Kafka({
