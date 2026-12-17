@@ -7,15 +7,11 @@ export default function RouteErrorElement() {
   const error = useRouteError();
 
   if (isRouteErrorResponse(error)) {
+    const responseMessage = error.data?.message || undefined;
     if (error.status === 404) {
-      return <NotFound message={error.data?.message || undefined} />;
+      return <NotFound message={responseMessage} />;
     }
-    return (
-      <ServerError
-        status={error.status}
-        message={error.data?.message || error.statusText || undefined}
-      />
-    );
+    return <ServerError status={error.status} message={responseMessage} />;
   }
 
   const status = error?.status || 500;

@@ -27,31 +27,29 @@
         border: 1px solid rgba(39, 39, 42, 0.9);
         background: #121214;
         overflow: hidden;
-        margin-bottom: 20px;
+        margin-bottom: 24px;
       }
       .card img {
         display: block;
         width: 100%;
         height: auto;
       }
+      .code-fallback {
+        display: none;
+        margin: 0 0 16px;
+        font-size: 64px;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
       h1 {
-        margin: 0 0 8px;
+        margin: 0;
         font-size: 20px;
         font-weight: 600;
-      }
-      p {
-        margin: 0 0 8px;
-        font-size: 13px;
-        color: #a1a1aa;
-      }
-      .meta {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        color: #71717a;
+        letter-spacing: -0.025em;
       }
       a.btn {
         display: inline-block;
-        margin-top: 16px;
+        margin-top: 24px;
         padding: 10px 20px;
         border-radius: 8px;
         background: #ffffff;
@@ -71,12 +69,11 @@
         <img
           src="https://http.cat/500"
           alt="HTTP 500"
-          onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://http.cat/500.jpg';}else{this.parentElement.style.display='none';}"
+          onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://http.cat/500.jpg';}else{this.parentElement.style.display='none';document.getElementById('code-fallback').style.display='block';}"
         />
       </div>
-      <h1>Something went wrong</h1>
-      <p>Our servers encountered an unexpected problem.</p>
-      <p class="meta">Request: ::vercel:REQUEST_ID:: • Error: ::vercel:ERROR_CODE::</p>
+      <div id="code-fallback" class="code-fallback">500</div>
+      <h1>Our servers encountered an unexpected problem.</h1>
       <a class="btn" href="/">Return home</a>
     </main>
   </body>

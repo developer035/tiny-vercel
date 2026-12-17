@@ -2,39 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, RotateCw } from 'lucide-react';
 
-export const HTTP_STATUS_META = {
-  400: {
-    title: 'Bad request',
-    message: 'The request could not be processed.',
-  },
-  401: {
-    title: 'Authentication required',
-    message: 'Please log in to view this page.',
-  },
-  403: {
-    title: 'Access denied',
-    message: 'You do not have permission to view this resource.',
-  },
-  404: {
-    title: 'Page not found',
-    message: "This page doesn't exist.",
-  },
-  500: {
-    title: 'Something went wrong',
-    message: 'An unexpected error occurred.',
-  },
-  502: {
-    title: 'Bad gateway',
-    message: 'Unable to reach the upstream server.',
-  },
-  503: {
-    title: 'Service unavailable',
-    message: 'The service is temporarily unavailable.',
-  },
-  504: {
-    title: 'Gateway timeout',
-    message: 'The server took too long to respond.',
-  },
+export const DEFAULT_ERROR_MESSAGES = {
+  400: 'The request could not be processed.',
+  401: 'Please log in to view this page.',
+  403: 'You do not have permission to view this resource.',
+  404: "This page doesn't exist.",
+  500: 'An unexpected error occurred.',
+  502: 'Unable to reach the upstream server.',
+  503: 'The service is temporarily unavailable.',
+  504: 'The server took too long to respond.',
 };
 
 export function normalizeHttpStatus(status) {
@@ -52,22 +28,21 @@ export function getHttpCatUrl(status, useExtension = false) {
 
 export default function ErrorPage({
   status = 500,
-  title,
   message,
   onRetry,
   fullScreen = true,
   useAnchorHome = false,
 }) {
   const code = normalizeHttpStatus(status);
-  const meta = HTTP_STATUS_META[code] || HTTP_STATUS_META[code >= 500 ? 500 : 400];
+  const defaultMessage =
+    DEFAULT_ERROR_MESSAGES[code] || DEFAULT_ERROR_MESSAGES[code >= 500 ? 500 : 400];
   const [imgStep, setImgStep] = useState(0);
 
   useEffect(() => {
     setImgStep(0);
   }, [code]);
 
-  const resolvedTitle = title || meta.title;
-  const resolvedMessage = message || meta.message;
+  const resolvedMessage = message || defaultMessage;
   const imgSrc = imgStep === 0 ? getHttpCatUrl(code, false) : getHttpCatUrl(code, true);
 
   return (
@@ -90,15 +65,9 @@ export default function ErrorPage({
           <h1 className="text-7xl font-bold tracking-tight text-white">{code}</h1>
         )}
 
-        <div className="space-y-1.5">
-          {imgStep < 2 && (
-            <p className="font-mono text-xs uppercase tracking-widest text-zinc-500">
-              HTTP {code}
-            </p>
-          )}
-          <h2 className="text-xl font-semibold tracking-tight text-white">{resolvedTitle}</h2>
-          <p className="text-xs leading-relaxed text-zinc-400">{resolvedMessage}</p>
-        </div>
+        <h2 className="text-xl font-semibold tracking-tight text-white">
+          {resolvedMessage}
+        </h2>
 
         <div className="flex flex-wrap items-center justify-center gap-3">
           {onRetry && (
