@@ -238,17 +238,24 @@ app.get(/.*/, async (req, res) => {
     }
 });
 
+// if (require.main === module) {
+//     app.listen(PORT, () => {
+//         console.log(`Tiny Vercel Proxy running on ${PORT}`);
+//     });
+// }
+
+// module.exports = {
+//     app,
+//     normalizeBaseDomain,
+//     getRequestHost,
+//     resolveSubdomain,
+//     renderErrorHtml,
+//     sendProxyError,
+// };
 if (require.main === module) {
     app.listen(PORT, () => {
         console.log(`Tiny Vercel Proxy running on ${PORT}`);
     });
 }
 
-module.exports = {
-    app,
-    normalizeBaseDomain,
-    getRequestHost,
-    resolveSubdomain,
-    renderErrorHtml,
-    sendProxyError,
-};
+module.exports = app;
