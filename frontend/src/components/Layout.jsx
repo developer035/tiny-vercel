@@ -23,11 +23,10 @@ export default function Layout({ children }) {
             <nav className="hidden md:flex items-center gap-1 text-xs">
               <Link
                 to="/"
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                  location.pathname === '/'
-                    ? 'bg-zinc-800 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50'
-                }`}
+                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${location.pathname === '/'
+                  ? 'bg-zinc-800 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50'
+                  }`}
               >
                 Dashboard
               </Link>
@@ -36,7 +35,7 @@ export default function Layout({ children }) {
 
           <div className="flex items-center gap-3 text-xs">
             <a
-              href="https://github.com"
+              href="https://github.com/developer035/tiny-vercel"
               target="_blank"
               rel="noreferrer"
               className="flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200 transition-colors p-1.5 rounded-md hover:bg-zinc-800"

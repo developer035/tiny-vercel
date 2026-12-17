@@ -3,7 +3,6 @@ import ErrorPage from './ErrorPage';
 
 export default function ServerError({
   status = 500,
-  title,
   message,
   onRetry,
   fullScreen = true,
@@ -12,7 +11,6 @@ export default function ServerError({
   return (
     <ErrorPage
       status={status}
-      title={title}
       message={message}
       onRetry={onRetry}
       fullScreen={fullScreen}

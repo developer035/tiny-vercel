@@ -66,7 +66,7 @@ function escapeHtml(value) {
         .replace(/'/g, "&#39;");
 }
 
-function renderErrorHtml(statusCode, title, message, homeHref = "/") {
+function renderErrorHtml(statusCode, message, homeHref = "/") {
     const code = Number(statusCode) || 500;
     return `<!doctype html>
 <html lang="en">
@@ -93,14 +93,25 @@ function renderErrorHtml(statusCode, title, message, homeHref = "/") {
         border: 1px solid rgba(39, 39, 42, 0.9);
         background: #121214;
         overflow: hidden;
-        margin-bottom: 20px;
+        margin-bottom: 24px;
       }
       .card img { display: block; width: 100%; height: auto; }
-      h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
-      p { margin: 0; font-size: 13px; color: #a1a1aa; }
+      .code-fallback {
+        display: none;
+        margin: 0 0 16px;
+        font-size: 64px;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+      }
       a.btn {
         display: inline-block;
-        margin-top: 20px;
+        margin-top: 24px;
         padding: 10px 20px;
         border-radius: 8px;
         background: #ffffff;
@@ -118,25 +129,25 @@ function renderErrorHtml(statusCode, title, message, homeHref = "/") {
         <img
           src="https://http.cat/${code}"
           alt="HTTP ${code}"
-          onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://http.cat/${code}.jpg';}else{this.parentElement.style.display='none';}"
+          onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://http.cat/${code}.jpg';}else{this.parentElement.style.display='none';document.getElementById('code-fallback').style.display='block';}"
         />
       </div>
-      <h1>${escapeHtml(title)}</h1>
-      <p>${escapeHtml(message)}</p>
+      <div id="code-fallback" class="code-fallback">${code}</div>
+      <h1>${escapeHtml(message)}</h1>
       <a class="btn" href="${escapeHtml(homeHref)}">Return home</a>
     </main>
   </body>
 </html>`;
 }
 
-function sendProxyError(req, res, statusCode, title, message, homeHref = "/") {
+function sendProxyError(req, res, statusCode, message, homeHref = "/") {
     const ext = path.posix.extname(req.path || "").toLowerCase();
     const isNonHtmlAsset = Boolean(ext && ext !== ".html" && ext !== ".htm");
     if (!isNonHtmlAsset && req.accepts("html")) {
         return res
             .status(statusCode)
             .type("html")
-            .send(renderErrorHtml(statusCode, title, message, homeHref));
+            .send(renderErrorHtml(statusCode, message, homeHref));
     }
     return res.status(statusCode).send(message);
 }
@@ -150,13 +161,7 @@ app.get(/.*/, async (req, res) => {
         // 1. Resolve hostname
         const subdomain = resolveSubdomain(req);
         if (!subdomain) {
-            return sendProxyError(
-                req,
-                res,
-                404,
-                "Project not found",
-                "Project subdomain not specified."
-            );
+            return sendProxyError(req, res, 404, "Project subdomain not specified.");
         }
 
         // TODO: Replace with database lookup.
@@ -176,7 +181,7 @@ app.get(/.*/, async (req, res) => {
             normalizedPath.includes("..") ||
             normalizedPath.startsWith("//")
         ) {
-            return sendProxyError(req, res, 400, "Invalid path", "The requested path is invalid.");
+            return sendProxyError(req, res, 400, "The requested path is invalid.");
         }
 
         // 3. Build R2 object key
@@ -221,19 +226,12 @@ app.get(/.*/, async (req, res) => {
                 req,
                 res,
                 404,
-                "Page not found",
                 "This deployed page or file doesn't exist."
             );
         }
 
         if (!res.headersSent) {
-            sendProxyError(
-                req,
-                res,
-                502,
-                "Bad gateway",
-                "Unable to fetch deployed website."
-            );
+            sendProxyError(req, res, 502, "Unable to fetch deployed website.");
         } else {
             res.destroy(error);
         }
