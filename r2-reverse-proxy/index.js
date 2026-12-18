@@ -33,12 +33,19 @@ function getRequestHost(req) {
     return String(rawHost).split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
 }
 
-function resolveSubdomain(req) {
+function resolveSubdomain(req, baseDomain = BASE_DOMAIN) {
     const hostname = getRequestHost(req);
     if (!hostname) return null;
 
-    if (BASE_DOMAIN) {
-        const suffix = `.${BASE_DOMAIN}`;
+    if (hostname === "localhost") return null;
+    if (hostname.endsWith(".localhost")) {
+        const sub = hostname.slice(0, -".localhost".length);
+        return sub || null;
+    }
+
+    if (baseDomain) {
+        if (hostname === baseDomain) return null;
+        const suffix = `.${baseDomain}`;
         if (!hostname.endsWith(suffix)) return null;
         const sub = hostname.slice(0, -suffix.length);
         return sub || null;
@@ -109,9 +116,15 @@ function renderErrorHtml(statusCode, message, homeHref = "/") {
         font-weight: 600;
         letter-spacing: -0.025em;
       }
-      a.btn {
-        display: inline-block;
+      .actions {
         margin-top: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+      }
+      a.btn, button.btn {
+        display: inline-block;
         padding: 10px 20px;
         border-radius: 8px;
         background: #ffffff;
@@ -119,8 +132,61 @@ function renderErrorHtml(statusCode, message, homeHref = "/") {
         font-size: 12px;
         font-weight: 600;
         text-decoration: none;
+        border: 1px solid #ffffff;
+        cursor: pointer;
+        font-family: inherit;
       }
-      a.btn:hover { background: #e4e4e7; }
+      a.btn:hover, button.btn:hover { background: #e4e4e7; border-color: #e4e4e7; }
+      button.btn-secondary {
+        background: transparent;
+        color: #fafafa;
+        border: 1px solid rgba(63, 63, 70, 0.9);
+      }
+      button.btn-secondary:hover {
+        background: rgba(39, 39, 42, 0.7);
+        border-color: rgba(82, 82, 91, 0.9);
+      }
+      footer.credit {
+        margin-top: 32px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+        color: #a1a1aa;
+      }
+      .credit-row {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+      }
+      .credit-row a {
+        color: #e4e4e7;
+        text-decoration: none;
+      }
+      .credit-row a.underlined {
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .credit-row a:hover { color: #ffffff; }
+      .gh-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 8px;
+        border-radius: 9999px;
+        border: 1px solid rgba(63, 63, 70, 0.8);
+        background: rgba(24, 24, 27, 0.8);
+        color: #d4d4d8;
+        font-size: 11px;
+        text-decoration: none;
+      }
+      .gh-tag:hover {
+        border-color: rgba(113, 113, 122, 0.9);
+        color: #ffffff;
+      }
     </style>
   </head>
   <body>
@@ -134,7 +200,26 @@ function renderErrorHtml(statusCode, message, homeHref = "/") {
       </div>
       <div id="code-fallback" class="code-fallback">${code}</div>
       <h1>${escapeHtml(message)}</h1>
-      <a class="btn" href="${escapeHtml(homeHref)}">Return home</a>
+      <div class="actions">
+        <a class="btn" href="${escapeHtml(homeHref)}">Return home</a>
+        <button type="button" class="btn btn-secondary" onclick="window.location.reload()">Retry</button>
+      </div>
+      <footer class="credit">
+        <div class="credit-row">
+          <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;overflow:hidden;background:#010103;border:1px solid rgba(39,39,42,0.8);flex-shrink:0;">
+            <img src="https://tinyvercel.rohantewari.dev/logo.png" alt="Tiny Vercel" style="width:100%;height:100%;object-fit:contain;transform:scale(1.3);" />
+          </span>
+          <span>
+            This site is deployed to <a class="underlined" href="https://tinyvercel.rohantewari.dev" target="_blank" rel="noopener noreferrer">Tiny Vercel</a>. Made with 💖 by <a href="https://rohantewari.dev" target="_blank" rel="noopener noreferrer">Rohan Tewari</a>
+          </span>
+        </div>
+        <a class="gh-tag" href="https://github.com/rohantewari/tiny-vercel" target="_blank" rel="noopener noreferrer">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+          </svg>
+          <span>tiny-vercel</span>
+        </a>
+      </footer>
     </main>
   </body>
 </html>`;
@@ -222,6 +307,12 @@ app.get(/.*/, async (req, res) => {
         console.error("Proxy error:", error);
 
         if (error.name === "NoSuchKey" || error.name === "NotFound") {
+            console.warn("R2 object not found:", {
+                hostname: getRequestHost(req),
+                baseDomain: BASE_DOMAIN || "(unset)",
+                subdomain: resolveSubdomain(req),
+                path: req.path,
+            });
             return sendProxyError(
                 req,
                 res,
@@ -238,17 +329,39 @@ app.get(/.*/, async (req, res) => {
     }
 });
 
+// if (require.main === module) {
+//     app.listen(PORT, () => {
+//         console.log(`Tiny Vercel Proxy running on ${PORT}`);
+//     });
+// }
+
+// module.exports = {
+//     app,
+//     normalizeBaseDomain,
+//     getRequestHost,
+//     resolveSubdomain,
+//     renderErrorHtml,
+//     sendProxyError,
+// };
+app.use((err, req, res, _next) => {
+    console.error("Unhandled proxy error:", err);
+    if (!res.headersSent) {
+        sendProxyError(req, res, 500, "Unable to fetch deployed website.");
+    }
+});
+
 if (require.main === module) {
     app.listen(PORT, () => {
         console.log(`Tiny Vercel Proxy running on ${PORT}`);
     });
 }
 
-module.exports = {
-    app,
+Object.assign(app, {
     normalizeBaseDomain,
     getRequestHost,
     resolveSubdomain,
     renderErrorHtml,
     sendProxyError,
-};
+});
+
+module.exports = app;
