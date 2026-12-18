@@ -35,8 +35,13 @@ test("resolveSubdomain falls back to leftmost label when baseDomain is unset", (
     assert.equal(resolveSubdomain(makeReq("localhost:8000"), "sub.example.com"), null);
 });
 
-test("renderErrorHtml includes http.cat image for status code", () => {
+test("renderErrorHtml includes http.cat image, retry button, and Tiny Vercel footer", () => {
     const html = renderErrorHtml(404, "This deployed page or file doesn't exist.");
     assert.match(html, /https:\/\/http\.cat\/404/);
     assert.match(html, /This deployed page or file doesn&#39;t exist\./);
+    assert.match(html, /Return home/);
+    assert.match(html, /Retry/);
+    assert.match(html, /https:\/\/tinyvercel\.rohantewari\.dev/);
+    assert.match(html, /https:\/\/rohantewari\.dev/);
+    assert.match(html, /https:\/\/github\.com\/rohantewari\/tiny-vercel/);
 });
