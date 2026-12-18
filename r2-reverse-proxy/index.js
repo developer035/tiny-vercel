@@ -33,12 +33,19 @@ function getRequestHost(req) {
     return String(rawHost).split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
 }
 
-function resolveSubdomain(req) {
+function resolveSubdomain(req, baseDomain = BASE_DOMAIN) {
     const hostname = getRequestHost(req);
     if (!hostname) return null;
 
-    if (BASE_DOMAIN) {
-        const suffix = `.${BASE_DOMAIN}`;
+    if (hostname === "localhost") return null;
+    if (hostname.endsWith(".localhost")) {
+        const sub = hostname.slice(0, -".localhost".length);
+        return sub || null;
+    }
+
+    if (baseDomain) {
+        if (hostname === baseDomain) return null;
+        const suffix = `.${baseDomain}`;
         if (!hostname.endsWith(suffix)) return null;
         const sub = hostname.slice(0, -suffix.length);
         return sub || null;
@@ -222,6 +229,12 @@ app.get(/.*/, async (req, res) => {
         console.error("Proxy error:", error);
 
         if (error.name === "NoSuchKey" || error.name === "NotFound") {
+            console.warn("R2 object not found:", {
+                hostname: getRequestHost(req),
+                baseDomain: BASE_DOMAIN || "(unset)",
+                subdomain: resolveSubdomain(req),
+                path: req.path,
+            });
             return sendProxyError(
                 req,
                 res,
@@ -252,10 +265,25 @@ app.get(/.*/, async (req, res) => {
 //     renderErrorHtml,
 //     sendProxyError,
 // };
+app.use((err, req, res, _next) => {
+    console.error("Unhandled proxy error:", err);
+    if (!res.headersSent) {
+        sendProxyError(req, res, 500, "Unable to fetch deployed website.");
+    }
+});
+
 if (require.main === module) {
     app.listen(PORT, () => {
         console.log(`Tiny Vercel Proxy running on ${PORT}`);
     });
 }
+
+Object.assign(app, {
+    normalizeBaseDomain,
+    getRequestHost,
+    resolveSubdomain,
+    renderErrorHtml,
+    sendProxyError,
+});
 
 module.exports = app;
