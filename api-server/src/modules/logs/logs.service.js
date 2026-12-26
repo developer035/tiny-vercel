@@ -1,12 +1,13 @@
 const { v4: uuidv4 } = require('uuid');
 const { formatTerminalLog } = require('../../config/logger');
-const { getClickhouseClient } = require('../../integrations/clickhouse/clickhouse.client');
+const { getLoggingClient } = require('../../integrations/cloud-logging/cloud-logging.client');
 const { emitToRoom } = require('../../integrations/socket/socket.server');
 const AppError = require('../../shared/errors/app-error');
 const deploymentsRepository = require('../deployments/deployments.repository');
 const logsRepository = require('./logs.repository');
 
 const MAX_LOG_HISTORY = 150;
+const MAX_QUERY_LIMIT = 5000;
 const logHistory = new Map();
 
 /**
@@ -68,7 +69,7 @@ function publishApiLog(
 }
 
 /**
- * Verifies deployment ownership and fetches ordered persistent logs from ClickHouse.
+ * Verifies deployment ownership and fetches ordered persistent logs from Cloud Logging.
  */
 async function getDeploymentLogsForUser(userId, deploymentId, limit = 1000) {
     const deployment = await deploymentsRepository.findOwnerById(deploymentId);
@@ -81,11 +82,12 @@ async function getDeploymentLogsForUser(userId, deploymentId, limit = 1000) {
         throw new AppError(403, 'Forbidden: you do not have access to these logs');
     }
 
-    if (!getClickhouseClient()) {
-        throw new AppError(503, 'ClickHouse client is not configured on this server');
+    if (!getLoggingClient()) {
+        throw new AppError(503, 'Cloud Logging is not configured on this server');
     }
 
-    return logsRepository.queryDeploymentLogs(deploymentId, limit);
+    const boundedLimit = Math.min(Math.max(Math.trunc(limit), 1), MAX_QUERY_LIMIT);
+    return logsRepository.queryDeploymentLogs(deployment, boundedLimit);
 }
 
 module.exports = {

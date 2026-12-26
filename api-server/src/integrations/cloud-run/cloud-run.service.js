@@ -4,7 +4,7 @@ const { getCloudRunClient, getJobResourceName } = require('./cloud-run.client');
 
 /**
  * Dispatches the configured Cloud Run builder job with injected container env vars
- * and attaches a background LRO watcher as a fallback if Kafka misses terminal status.
+ * and attaches a background LRO watcher as a fallback if the log stream misses terminal status.
  */
 async function dispatchBuildJob(containerEnv, { onSucceeded, onFailed, deploymentId } = {}) {
     const runClient = getCloudRunClient();

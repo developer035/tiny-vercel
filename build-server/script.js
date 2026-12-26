@@ -7,7 +7,6 @@ const {
     PutObjectCommand
 } = require("@aws-sdk/client-s3");
 const mime = require("mime-types");
-const { Kafka } = require("kafkajs");
 const { decryptSecureEnvMap } = require("./encryption");
 
 const BUILDER_UID = 10001;
@@ -66,99 +65,12 @@ if (GIT_ACCESS_TOKEN) {
     registerSensitiveValues({ GIT_ACCESS_TOKEN });
 }
 
-// Aiven Apache Kafka configuration from environment variables
-const KAFKA_BROKER = process.env.KAFKA_BROKER;
-const KAFKA_USERNAME = process.env.KAFKA_USERNAME;
-const KAFKA_PASSWORD = process.env.KAFKA_PASSWORD;
-const KAFKA_CA_CERT = process.env.KAFKA_CA_CERT || process.env.KAFKA_CA_CONTENT || process.env.KAFKA_CA_PEM;
-const KAFKA_CA_PATH = process.env.KAFKA_CA_PATH;
-const TOPIC_NAME = process.env.KAFKA_TOPIC || "container-logs";
-
-// Helper to resolve CA certificate content from env variable or file path
-function resolveCaCertificateContent(input) {
-    const raw = input || KAFKA_CA_CERT || KAFKA_CA_PATH;
-    if (!raw) {
-        const defaultPaths = [
-            "/home/app/kafka.pem",
-            "/home/app/kafca_ca.pem",
-            "/home/app/Kafka_Ca.pem",
-            path.resolve(__dirname, "kafka.pem"),
-            path.resolve(__dirname, "kafca_ca.pem"),
-            path.resolve(__dirname, "Kafka_Ca.pem")
-        ];
-        const found = defaultPaths.find(p => fs.existsSync(p));
-        if (found) {
-            try {
-                return fs.readFileSync(found, "utf-8");
-            } catch {
-                return null;
-            }
-        }
-        return null;
-    }
-
-    let trimmed = raw.trim();
-    if (trimmed.includes("\\n")) {
-        trimmed = trimmed.replace(/\\n/g, "\n");
-    }
-
-    if (trimmed.includes("BEGIN CERTIFICATE")) {
-        return trimmed;
-    }
-
-    const candidatePaths = [
-        trimmed,
-        path.resolve(trimmed),
-        path.resolve(__dirname, trimmed),
-        path.resolve(__dirname, path.basename(trimmed)),
-        "/home/app/kafka.pem",
-        "/home/app/kafca_ca.pem",
-        "/home/app/Kafka_Ca.pem"
-    ];
-    const found = candidatePaths.find(p => fs.existsSync(p));
-    if (found) {
-        try {
-            return fs.readFileSync(found, "utf-8");
-        } catch {
-            return null;
-        }
-    }
-    return null;
-}
-
-// Silence KafkaJS default partitioner warning
-process.env.KAFKAJS_NO_PARTITIONER_WARNING = "1";
-
-// Initialize Kafka client and producer
-let kafka = null;
-let producer = null;
-
-if (KAFKA_BROKER) {
-    const brokers = KAFKA_BROKER.split(",").map(b => b.trim().replace(/^kafka:\/\//, ""));
-
-    let sslConfig = true;
-    const caContent = resolveCaCertificateContent();
-    if (caContent) {
-        sslConfig = { ca: [caContent] };
-    }
-
-    const kafkaConfig = {
-        clientId: `build-server-${DEPLOYMENT_ID || PROJECT_ID || "worker"}`,
-        brokers,
-        ssl: sslConfig
-    };
-
-    if (KAFKA_USERNAME && KAFKA_PASSWORD) {
-        kafkaConfig.sasl = {
-            mechanism: process.env.KAFKA_SASL_MECHANISM || "plain",
-            username: KAFKA_USERNAME,
-            password: KAFKA_PASSWORD
-        };
-    }
-
-    kafka = new Kafka(kafkaConfig);
-    producer = kafka.producer();
-}
+// Marks this worker's entries so the API server can filter them in Cloud Logging
+const LOG_SOURCE = "tiny-vercel-builder";
+// Keeps each serialized line well under Cloud Logging's per-entry size limit
+const MAX_LOG_LENGTH = 64 * 1024;
+const SEVERITY_BY_LEVEL = { error: "ERROR", warn: "WARNING" };
+let logSequence = 0;
 
 function formatBytes(bytes) {
     if (!bytes || bytes === 0) return "0 B";
@@ -168,56 +80,40 @@ function formatBytes(bytes) {
     return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
 }
 
+/**
+ * Writes one structured JSON line to stdout. Cloud Run forwards stdout to Cloud Logging,
+ * where the API server reads it for live streaming and history.
+ */
 function publishLog(log, { stage = "build", category = "build", level = "info", meta = {} } = {}) {
     const rawStr = typeof log === "string" ? log : JSON.stringify(log);
-    const logStr = redactSensitiveText(rawStr);
-    console.log(logStr);
-
-    if (!producer || !PROJECT_ID) return;
-
-    try {
-        const payload = JSON.stringify({
-            PROJECT_ID,
-            project: PROJECT_ID,
-            ...(DEPLOYMENT_ID ? { DEPLOYMENT_ID, deployment_id: DEPLOYMENT_ID } : {}),
-            stage,
-            category,
-            level,
-            log: logStr,
-            timestamp: new Date().toISOString(),
-            ...meta
-        });
-
-        return producer.send({
-            topic: TOPIC_NAME,
-            messages: [
-                {
-                    key: `message-${Date.now()}`,
-                    value: payload
-                }
-            ]
-        }).catch((err) => {
-            console.error("Failed to publish log to Kafka:", err.message);
-        });
-    } catch (err) {
-        console.error("Failed to publish log:", err.message);
+    let message = redactSensitiveText(rawStr);
+    if (message && message.length > MAX_LOG_LENGTH) {
+        message = `${message.slice(0, MAX_LOG_LENGTH)}… [truncated]`;
     }
+
+    console.log(JSON.stringify({
+        ...meta,
+        severity: SEVERITY_BY_LEVEL[level] || "INFO",
+        message,
+        log_source: LOG_SOURCE,
+        project: PROJECT_ID || "",
+        deployment_id: DEPLOYMENT_ID,
+        stage,
+        category,
+        level,
+        emitted_at: new Date().toISOString(),
+        // Orders lines emitted within the same millisecond
+        seq: logSequence++
+    }));
 }
 
 // Graceful signal handling
-const handleShutdown = async (signal) => {
+const handleShutdown = (signal) => {
     publishLog(`Received ${signal}. Shutting down build worker container...`, {
         stage: "container",
         category: "container",
         level: "warn"
     });
-    if (producer) {
-        try {
-            await producer.disconnect();
-        } catch (err) {
-            console.error("Error disconnecting Kafka producer:", err.message);
-        }
-    }
     process.exit(143);
 };
 process.on("SIGTERM", () => handleShutdown("SIGTERM"));
@@ -225,7 +121,7 @@ process.on("SIGINT", () => handleShutdown("SIGINT"));
 
 /**
  * Spawns a shell command in bash, ensuring FNM environment is loaded,
- * and streams stdout & stderr line-by-line to Kafka in real time.
+ * and streams stdout & stderr line-by-line as structured logs in real time.
  */
 function runStreamingCommand(command, { cwd = "/home/app", stage = "build", category = "build", extraEnv = {}, nodeVersion = null, dropPrivileges = false, sanitizedUserEnv = null } = {}) {
     return new Promise((resolve, reject) => {
@@ -417,17 +313,6 @@ async function uploadFiles(s3Client, distPath) {
 }
 
 async function init() {
-    // Connect to Kafka producer
-    if (producer) {
-        try {
-            await producer.connect();
-            console.log("✔ Connected to Kafka producer successfully");
-        } catch (err) {
-            console.error("Failed to connect to Kafka producer:", err.message);
-            producer = null;
-        }
-    }
-
     // Validate required environment variables
     const requiredEnv = [
         "CLOUDFLARE_ACCOUNT_ID",
@@ -830,30 +715,17 @@ async function init() {
     publishLog(`│  Total Time : ${(totalElapsedSec + "s").padEnd(44)} │`, { level: "ready", stage: "ready", category: "deploy" });
     publishLog(`│  Artifacts  : ${(totalFiles + " files (" + formatBytes(totalBytes) + ")").padEnd(44)} │`, { level: "ready", stage: "ready", category: "deploy" });
     publishLog("└────────────────────────────────────────────────────────────┘", { level: "ready", stage: "ready", category: "deploy" });
-
-    // Clean up Kafka producer connection
-    if (producer) {
-        try {
-            await producer.disconnect();
-        } catch (err) {
-            console.error("Error disconnecting Kafka producer:", err.message);
-        }
-    }
 }
 
-init().catch(async (error) => {
+init().catch((error) => {
     const errorMsg = error.message || String(error);
-    console.error("BUILD WORKER FATAL ERROR:", error);
+    console.error("BUILD WORKER FATAL ERROR:", redactSensitiveText(error.stack || errorMsg));
 
     try {
         publishLog("┌────────────────────────────────────────────────────────────┐", { level: "error", stage: "error", category: "error" });
         publishLog("│                     DEPLOYMENT FAILED                      │", { level: "error", stage: "error", category: "error" });
         publishLog(`│  Error : ${errorMsg.slice(0, 48).padEnd(48)} │`, { level: "error", stage: "error", category: "error" });
         publishLog("└────────────────────────────────────────────────────────────┘", { level: "error", stage: "error", category: "error" });
-
-        if (producer) {
-            await producer.disconnect();
-        }
     } catch {
         // ignore
     }

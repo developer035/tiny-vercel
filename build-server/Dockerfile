@@ -35,11 +35,7 @@ WORKDIR /home/app
 COPY package*.json ./
 RUN npm ci
 
-COPY main.sh script.js encryption.js kafka.pem* kafca_ca.pem* Kafka*.pem* ./
-
-# Dynamic Kafka CA certificate configuration (can receive PEM contents directly)
-ENV KAFKA_CA_CERT=""
-ENV KAFKA_CA_PATH="/home/app/kafka.pem"
+COPY main.sh script.js encryption.js ./
 
 # Normalize Windows CRLF line endings
 RUN sed -i 's/\r$//' /home/app/main.sh && \

@@ -8,9 +8,6 @@ const rootDir = path.resolve(__dirname, '../..');
 // Load api-server/.env explicitly so running from workspace root or api-server/ behaves identically
 dotenv.config({ path: path.join(rootDir, '.env') });
 
-// Silence KafkaJS default partitioner warning (consistent with build-server)
-process.env.KAFKAJS_NO_PARTITIONER_WARNING = '1';
-
 const rawGcpCredentials = (process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim();
 const gcpCredentialsIsJson = rawGcpCredentials.startsWith('{');
 
@@ -39,23 +36,6 @@ const env = {
     },
     cors: {
         origin: process.env.CORS_ORIGIN || process.env.FRONTEND_URL || '',
-    },
-    kafka: {
-        broker: process.env.KAFKA_BROKER || '',
-        username: process.env.KAFKA_USERNAME || '',
-        password: process.env.KAFKA_PASSWORD || '',
-        caCert: process.env.KAFKA_CA_CERT || process.env.KAFKA_CA_CONTENT || process.env.KAFKA_CA_PEM || '',
-        caPath: process.env.KAFKA_CA_PATH || '',
-        topic: process.env.KAFKA_TOPIC || 'container-logs',
-        saslMechanism: process.env.KAFKA_SASL_MECHANISM || 'plain',
-        hasCustomSaslMechanism: Boolean(process.env.KAFKA_SASL_MECHANISM),
-    },
-    clickhouse: {
-        host: process.env.CLICKHOUSE_HOST || '',
-        port: process.env.CLICKHOUSE_PORT || 8443,
-        database: process.env.CLICKHOUSE_DATABASE || 'default',
-        user: process.env.CLICKHOUSE_USER || 'avnadmin',
-        password: process.env.CLICKHOUSE_PASSWORD || '',
     },
     github: {
         appId: process.env.GITHUB_APP_ID || '',

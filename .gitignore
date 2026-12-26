@@ -41,3 +41,7 @@ dist/
 diagrams/
 
 *.md
+
+#docs
+docs/
+.ignore

@@ -2,11 +2,10 @@ const http = require('http');
 const env = require('./config/env');
 const { ANSI } = require('./config/logger');
 const { disconnectDatabase } = require('./config/database');
-const { closeClickhouseClient } = require('./integrations/clickhouse/clickhouse.client');
-const { disconnectKafkaConsumer } = require('./integrations/kafka/kafka.client');
-const { startKafkaConsumer } = require('./integrations/kafka/kafka.consumer');
+const { closeLoggingClient } = require('./integrations/cloud-logging/cloud-logging.client');
+const { startLogTail, stopLogTail } = require('./integrations/cloud-logging/cloud-logging.tail');
 const { initSocket } = require('./integrations/socket/socket.server');
-const { processKafkaLogMessage } = require('./jobs/log.processor');
+const { applyBuildLogStatus, processBuildLogEntry } = require('./jobs/log.processor');
 const logsService = require('./modules/logs/logs.service');
 const deploymentsService = require('./modules/deployments/deployments.service');
 const createApp = require('./app');
@@ -21,10 +20,10 @@ initSocket(server, {
 async function gracefulShutdown(signal, exitCode = 0) {
     console.log(`\n${ANSI.yellow}Received ${signal}. Shutting down API server gracefully...${ANSI.reset}`);
     deploymentsService.clearPendingStatusTimers();
+    stopLogTail();
     try {
         await disconnectDatabase();
-        await disconnectKafkaConsumer();
-        await closeClickhouseClient();
+        await closeLoggingClient();
     } catch (err) {
         console.error('Error during shutdown cleanup:', err);
     }
@@ -45,9 +44,9 @@ server.on('error', (err) => {
     gracefulShutdown('SERVER_ERROR', 1);
 });
 
-// Boot Kafka consumer non-blockingly
-startKafkaConsumer(processKafkaLogMessage).catch((err) => {
-    console.error(`${ANSI.red}✖ Kafka consumer failed to start:${ANSI.reset}`, err.message);
+startLogTail({
+    onLog: processBuildLogEntry,
+    onRecoveredTerminalLog: applyBuildLogStatus,
 });
 
 server.listen(env.port, () => {
