@@ -27,7 +27,10 @@ const LEVEL_STYLES = {
   info:    { badge: '• INFO ', cls: 'text-zinc-400' },
 };
 
-export default function TerminalLine({ logEntry }) {
+/**
+ * Renders one log line. When `onSelect` is provided the line becomes selectable.
+ */
+export default function TerminalLine({ logEntry, showStage = true, isSelected = false, onSelect }) {
   const { timestamp, stage, level, log } = logEntry;
 
   const parsedMs = parseLogTimestamp(timestamp);
@@ -45,8 +48,39 @@ export default function TerminalLine({ logEntry }) {
     ? LEVEL_STYLES.warn
     : LEVEL_STYLES[normalizedLevel] || LEVEL_STYLES.info;
 
+  const handleClick = () => {
+    // Dragging to select text ends in a click, which should not change the selected line
+    if (window.getSelection()?.toString()) return;
+    onSelect(logEntry);
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    onSelect(logEntry);
+  };
+
+  const interactiveProps = onSelect
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        'aria-pressed': isSelected,
+        onClick: handleClick,
+        onKeyDown: handleKeyDown,
+      }
+    : {};
+
   return (
-    <div className="flex items-start gap-2 py-0.5 px-2 hover:bg-zinc-900/60 transition-colors font-mono text-[12px] leading-relaxed group">
+    <div
+      {...interactiveProps}
+      className={`flex items-start gap-2 py-0.5 px-2 transition-colors font-mono text-[12px] leading-relaxed group ${
+        isSelected ? 'bg-zinc-800/80' : 'hover:bg-zinc-900/60'
+      } ${
+        onSelect
+          ? 'cursor-pointer focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-zinc-500'
+          : ''
+      }`}
+    >
       {/* Time column */}
       <span className="text-zinc-600 select-none shrink-0 w-16 text-right">
         {timeStr}
@@ -54,14 +88,18 @@ export default function TerminalLine({ logEntry }) {
 
       <span className="text-zinc-800 select-none shrink-0">│</span>
 
-      {/* Stage Badge */}
-      <span
-        className={`px-1.5 py-0.2 rounded text-[10px] font-semibold tracking-tight border shrink-0 ${stageInfo.cls}`}
-      >
-        {stageInfo.label}
-      </span>
+      {showStage && (
+        <>
+          {/* Stage Badge */}
+          <span
+            className={`px-1.5 py-0.2 rounded text-[10px] font-semibold tracking-tight border shrink-0 ${stageInfo.cls}`}
+          >
+            {stageInfo.label}
+          </span>
 
-      <span className="text-zinc-800 select-none shrink-0">│</span>
+          <span className="text-zinc-800 select-none shrink-0">│</span>
+        </>
+      )}
 
       {/* Level Badge */}
       <span className={`shrink-0 w-16 text-[11px] ${levelInfo.cls}`}>

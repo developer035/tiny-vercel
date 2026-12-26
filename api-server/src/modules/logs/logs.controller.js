@@ -14,7 +14,7 @@ function getRecentProjectLogs(req, res) {
 }
 
 /**
- * GET /logs/:id - Queries persistent historical deployment logs from ClickHouse.
+ * GET /logs/:id - Queries persistent historical deployment logs from Cloud Logging.
  */
 async function getDeploymentLogs(req, res) {
     try {
@@ -30,7 +30,7 @@ async function getDeploymentLogs(req, res) {
         });
     } catch (error) {
         if (error instanceof Error && !error.publicMessage) {
-            error.publicMessage = 'Failed to fetch logs from ClickHouse';
+            error.publicMessage = 'Failed to fetch deployment logs';
         }
         throw error;
     }

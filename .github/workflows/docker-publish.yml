@@ -6,6 +6,7 @@ on:
     branches:
       - main
       # - github-app
+      - migrate-clickhouse-to-logging
 
   workflow_dispatch:
 

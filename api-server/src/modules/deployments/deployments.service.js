@@ -3,7 +3,6 @@ const { ANSI } = require('../../config/logger');
 const AppError = require('../../shared/errors/app-error');
 const { dispatchBuildJob } = require('../../integrations/cloud-run/cloud-run.service');
 const githubClient = require('../../integrations/github/github.client');
-const { resolveCaCertificateContent } = require('../../integrations/kafka/kafka.client');
 const { broadcastEvent } = require('../../integrations/socket/socket.server');
 const logsService = require('../logs/logs.service');
 const environmentsService = require('../environments/environments.service');
@@ -202,27 +201,6 @@ async function buildContainerEnv(project, deployment, gitAccessToken = null) {
             name: 'USER_SECURE_ENV_JSON',
             value: JSON.stringify(secureEnvelopes),
         });
-    }
-
-    if (env.kafka.broker) {
-        containerEnv.push(
-            { name: 'KAFKA_BROKER', value: env.kafka.broker },
-            { name: 'KAFKA_USERNAME', value: env.kafka.username },
-            { name: 'KAFKA_PASSWORD', value: env.kafka.password },
-            { name: 'KAFKA_TOPIC', value: env.kafka.topic }
-        );
-        if (env.kafka.hasCustomSaslMechanism) {
-            containerEnv.push({ name: 'KAFKA_SASL_MECHANISM', value: env.kafka.saslMechanism });
-        }
-
-        // Resolve CA cert content dynamically (path first if set, otherwise inline env value)
-        const caContent = resolveCaCertificateContent();
-        if (caContent) {
-            containerEnv.push(
-                { name: 'KAFKA_CA_CERT', value: caContent },
-                { name: 'KAFKA_CA_PATH', value: caContent }
-            );
-        }
     }
 
     return containerEnv;

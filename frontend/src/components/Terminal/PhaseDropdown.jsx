@@ -31,6 +31,8 @@ export default function PhaseDropdown({
   isExpanded,
   onToggle,
   isFiltered = false,
+  selectedLogId = null,
+  onSelectLog,
 }) {
   const { key, title, stepLabel, description, status, logs, warningCount, durationLabel } = phase;
   const hasWarnings = warningCount > 0;
@@ -160,6 +162,9 @@ export default function PhaseDropdown({
                 <TerminalLine
                   key={logItem.event_id || `${key}-${idx}-${logItem.timestamp || ''}`}
                   logEntry={logItem}
+                  showStage={false}
+                  isSelected={Boolean(selectedLogId) && logItem.event_id === selectedLogId}
+                  onSelect={onSelectLog}
                 />
               ))}
             </div>
