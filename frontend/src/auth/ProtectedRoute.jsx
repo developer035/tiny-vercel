@@ -20,9 +20,9 @@ export default function ProtectedRoute({ children }) {
   }
 
   if (!isSignedIn) {
-    const redirectTo = resolveRedirectPath(location, '/');
+    const redirectTo = resolveRedirectPath(location, '/dashboard');
     const redirectQuery =
-      redirectTo !== '/' ? `?redirect_url=${encodeURIComponent(redirectTo)}` : '';
+      redirectTo !== '/dashboard' ? `?redirect_url=${encodeURIComponent(redirectTo)}` : '';
 
     return (
       <div className="flex min-h-[65vh] items-center justify-center px-4">

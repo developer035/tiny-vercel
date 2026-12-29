@@ -13,7 +13,7 @@ export default function ProfileSettingsPage() {
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="flex items-center justify-between">
         <Link
-          to="/"
+          to="/dashboard"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />

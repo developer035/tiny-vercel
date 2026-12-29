@@ -7,7 +7,7 @@ import { clerkAppearance, resolveRedirectPath } from '../auth/appearance';
 export default function AuthPage({ mode = 'sign-in' }) {
   const { isLoaded, isSignedIn } = useAuth();
   const location = useLocation();
-  const redirectTo = resolveRedirectPath(location, '/');
+  const redirectTo = resolveRedirectPath(location, '/dashboard');
 
   if (!isLoaded) {
     return (

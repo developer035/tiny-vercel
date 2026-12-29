@@ -294,7 +294,7 @@ export default function Project() {
       {/* Back Link & Navigation */}
       <div>
         <Link
-          to="/"
+          to="/dashboard"
           className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> All Projects

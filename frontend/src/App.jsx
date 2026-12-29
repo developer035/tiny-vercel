@@ -1,10 +1,11 @@
 import React, { useEffect } from 'react';
-import { createBrowserRouter, Outlet, useLocation } from 'react-router-dom';
+import { createBrowserRouter, Outlet, ScrollRestoration, useLocation } from 'react-router-dom';
 import AuthProvider from './auth/AuthProvider';
 import Layout from './components/Layout';
 import ProtectedRoute from './auth/ProtectedRoute';
 import NotFound from './components/errors/NotFound';
 import RouteErrorElement from './components/errors/RouteErrorElement';
+import Landing from './features/landing/Landing';
 import AuthPage from './pages/AuthPage';
 import Home from './pages/Home';
 import DeploymentWizard from './features/deployment-wizard/DeploymentWizard';
@@ -26,6 +27,7 @@ function RootShell() {
   return (
     <AuthProvider>
       <Outlet />
+      <ScrollRestoration />
     </AuthProvider>
   );
 }
@@ -35,6 +37,7 @@ export const router = createBrowserRouter([
     element: <RootShell />,
     errorElement: <RouteErrorElement />,
     children: [
+      { path: '/', element: <Landing /> },
       {
         path: '/new',
         element: (
@@ -52,7 +55,7 @@ export const router = createBrowserRouter([
           { path: '/privacy', element: <PrivacyPolicyPage /> },
           { path: '/terms', element: <TermsOfServicePage /> },
           {
-            path: '/',
+            path: '/dashboard',
             element: (
               <ProtectedRoute>
                 <Home />

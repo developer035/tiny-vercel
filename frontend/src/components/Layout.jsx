@@ -13,7 +13,7 @@ export default function Layout({ children }) {
       <header className="sticky top-0 z-40 w-full border-b border-zinc-800/80 bg-[#09090b]/80 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-6">
-            <Link to="/" className="flex items-center gap-2.5 group">
+            <Link to="/dashboard" className="flex items-center gap-2.5 group">
               <BrandLogo className="h-7 w-7 group-hover:opacity-85 transition-opacity" />
               <span className="font-semibold tracking-tight text-white text-sm">
                 Tiny Vercel
@@ -22,8 +22,8 @@ export default function Layout({ children }) {
 
             <nav className="hidden md:flex items-center gap-1 text-xs">
               <Link
-                to="/"
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${location.pathname === '/'
+                to="/dashboard"
+                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${location.pathname === '/dashboard'
                   ? 'bg-zinc-800 text-white'
                   : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50'
                   }`}
