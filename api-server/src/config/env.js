@@ -37,6 +37,11 @@ const env = {
     cors: {
         origin: process.env.CORS_ORIGIN || process.env.FRONTEND_URL || '',
     },
+    // Longest a build job can run, including Cloud Run retries
+    buildMaxMinutes: Number(process.env.BUILD_MAX_MINUTES) || 60,
+    mcp: {
+        resourceUrl: (process.env.MCP_RESOURCE_URL || '').trim(),
+    },
     github: {
         appId: process.env.GITHUB_APP_ID || '',
         appSlug: process.env.GITHUB_APP_SLUG || '',

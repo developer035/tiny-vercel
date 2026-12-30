@@ -3,12 +3,16 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "test": "node --test \"src/**/*.test.js\""
   },
   "dependencies": {
     "@clerk/express": "^2.1.99",
+    "@clerk/mcp-tools": "1.2.1",
     "@google-cloud/logging": "^12.4.1",
     "@google-cloud/run": "^4.2.0",
+    "@modelcontextprotocol/node": "2.1.3",
+    "@modelcontextprotocol/server": "2.6.0",
     "@prisma/client": "^6.4.1",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
@@ -21,6 +25,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "prisma": "^6.4.1"
+  },
+  "engines": {
+    "node": ">=22.12"
   }
 }

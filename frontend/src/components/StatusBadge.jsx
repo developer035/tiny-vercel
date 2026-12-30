@@ -33,6 +33,14 @@ const STATUS_CONFIG = {
     dot: 'bg-rose-400',
     pulse: false,
   },
+  CANCELLED: {
+    label: 'Cancelled',
+    bg: 'bg-zinc-800/60',
+    text: 'text-zinc-300',
+    border: 'border-zinc-600/50',
+    dot: 'bg-zinc-400',
+    pulse: false,
+  },
   NOT_STARTED: {
     label: 'Not Started',
     bg: 'bg-zinc-800/60',

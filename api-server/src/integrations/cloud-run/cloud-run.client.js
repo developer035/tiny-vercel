@@ -1,4 +1,4 @@
-const { JobsClient } = require('@google-cloud/run').v2;
+const { JobsClient, ExecutionsClient } = require('@google-cloud/run').v2;
 const { GoogleAuth, JWT } = require('google-auth-library');
 const env = require('../../config/env');
 const { ANSI } = require('../../config/logger');
@@ -64,13 +64,17 @@ function resolveGcpClientOptions() {
 }
 
 let runClient = null;
+let executionsClient = null;
 
 if (env.gcp.projectId) {
     try {
-        runClient = new JobsClient(resolveGcpClientOptions());
+        const options = resolveGcpClientOptions();
+        runClient = new JobsClient(options);
+        executionsClient = new ExecutionsClient(options);
     } catch (err) {
         console.warn(`${ANSI.yellow}⚠ Failed to initialize Cloud Run client: ${err.message}${ANSI.reset}`);
         runClient = new JobsClient();
+        executionsClient = new ExecutionsClient();
     }
 } else {
     console.warn(
@@ -86,6 +90,13 @@ function getCloudRunClient() {
 }
 
 /**
+ * Returns the Cloud Run ExecutionsClient singleton, or null if GCP_PROJECT_ID is missing.
+ */
+function getExecutionsClient() {
+    return executionsClient;
+}
+
+/**
  * Builds the canonical Cloud Run Job resource path.
  */
 function getJobResourceName() {
@@ -98,6 +109,7 @@ function getJobResourceName() {
 
 module.exports = {
     getCloudRunClient,
+    getExecutionsClient,
     getJobResourceName,
     resolveGcpClientOptions,
 };

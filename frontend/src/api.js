@@ -277,6 +277,7 @@ const STATUS_RANK = {
   IN_PROGRESS: 2,
   READY: 3,
   FAIL: 3,
+  CANCELLED: 3,
 };
 
 export const canTransitionStatus = (currentStatus, nextStatus) => {

@@ -99,9 +99,10 @@ function compareLogs(a, b) {
 }
 
 /**
- * Lists stored build log entries matching the filter, oldest first.
+ * Lists stored build log entries matching the filter, returned oldest first.
+ * When more than `limit` match, `newestFirst` keeps the latest ones instead of the earliest.
  */
-async function listEntries({ filter, limit }) {
+async function listEntries({ filter, limit, newestFirst = false }) {
     const client = getLoggingClient();
     // As in the tail: an initialization error inside listLogEntries() would crash the process
     await client.initialize();
@@ -113,7 +114,7 @@ async function listEntries({ filter, limit }) {
             {
                 resourceNames: [`projects/${env.gcp.projectId}`],
                 filter,
-                orderBy: 'timestamp asc',
+                orderBy: newestFirst ? 'timestamp desc' : 'timestamp asc',
                 pageSize: Math.min(limit, MAX_PAGE_SIZE),
                 pageToken,
             },

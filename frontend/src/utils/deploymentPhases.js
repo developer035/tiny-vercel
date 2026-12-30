@@ -192,7 +192,9 @@ export function groupLogsIntoPhases(logs = [], deploymentStatus = '') {
 
   const normalizedStatus = String(deploymentStatus || '').toUpperCase();
   const hasReadyLogs = buckets[PHASE_INDEX_BY_KEY.ready].logs.length > 0;
-  const isTerminalReady = normalizedStatus === 'READY' || (hasReadyLogs && normalizedStatus !== 'FAIL');
+  const isCancelled = normalizedStatus === 'CANCELLED';
+  const isTerminalReady =
+    normalizedStatus === 'READY' || (hasReadyLogs && normalizedStatus !== 'FAIL' && !isCancelled);
   const isTerminalFail =
     normalizedStatus === 'FAIL' ||
     sawErrorStage ||
@@ -225,6 +227,9 @@ export function groupLogsIntoPhases(logs = [], deploymentStatus = '') {
 
     if (isTerminalReady && !isTerminalFail) {
       status = 'success';
+    } else if (isCancelled) {
+      // The phase that was running when the build stopped, and every later one, did not finish
+      status = index < highestReachedIndex ? 'success' : 'skipped';
     } else if (isTerminalFail) {
       if (index < errorTargetIndex) {
         status = 'success';

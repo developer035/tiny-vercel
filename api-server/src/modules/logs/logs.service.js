@@ -8,7 +8,12 @@ const logsRepository = require('./logs.repository');
 
 const MAX_LOG_HISTORY = 150;
 const MAX_QUERY_LIMIT = 5000;
+const MAX_TAIL_LINES = 500;
+const TAIL_CACHE_TTL_MS = 10 * 1000;
+const MAX_TAIL_CACHE_ENTRIES = 100;
+const GRPC_RESOURCE_EXHAUSTED = 8;
 const logHistory = new Map();
+const tailCache = new Map();
 
 /**
  * Appends a log entry to the bounded per-project in-memory ring buffer.
@@ -68,10 +73,7 @@ function publishApiLog(
     handleIncomingLog(payload, `logs:${project}`);
 }
 
-/**
- * Verifies deployment ownership and fetches ordered persistent logs from Cloud Logging.
- */
-async function getDeploymentLogsForUser(userId, deploymentId, limit = 1000) {
+async function requireReadableDeployment(userId, deploymentId) {
     const deployment = await deploymentsRepository.findOwnerById(deploymentId);
 
     if (!deployment) {
@@ -86,8 +88,45 @@ async function getDeploymentLogsForUser(userId, deploymentId, limit = 1000) {
         throw new AppError(503, 'Cloud Logging is not configured on this server');
     }
 
+    return deployment;
+}
+
+/**
+ * Verifies deployment ownership and fetches ordered persistent logs from Cloud Logging.
+ */
+async function getDeploymentLogsForUser(userId, deploymentId, limit = 1000) {
+    const deployment = await requireReadableDeployment(userId, deploymentId);
     const boundedLimit = Math.min(Math.max(Math.trunc(limit), 1), MAX_QUERY_LIMIT);
     return logsRepository.queryDeploymentLogs(deployment, boundedLimit);
+}
+
+/**
+ * Fetches the last lines of a deployment's log. Results are cached briefly because
+ * agents poll, and Cloud Logging allows few reads per minute across the whole project.
+ */
+async function getLogTailForUser(userId, deploymentId, { lines = 100, errorsOnly = false } = {}) {
+    const deployment = await requireReadableDeployment(userId, deploymentId);
+    const limit = Math.min(Math.max(Math.trunc(lines), 1), MAX_TAIL_LINES);
+    const cacheKey = `${deploymentId}:${limit}:${errorsOnly}`;
+
+    const cached = tailCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.logs;
+
+    let logs;
+    try {
+        logs = await logsRepository.queryDeploymentLogs(deployment, limit, { newestFirst: true, errorsOnly });
+    } catch (err) {
+        if (err?.code === GRPC_RESOURCE_EXHAUSTED) {
+            throw new AppError(429, 'Log reads are rate limited right now. Try again in a minute.');
+        }
+        throw err;
+    }
+
+    if (tailCache.size >= MAX_TAIL_CACHE_ENTRIES) {
+        tailCache.delete(tailCache.keys().next().value);
+    }
+    tailCache.set(cacheKey, { logs, expiresAt: Date.now() + TAIL_CACHE_TTL_MS });
+    return logs;
 }
 
 module.exports = {
@@ -95,4 +134,5 @@ module.exports = {
     handleIncomingLog,
     publishApiLog,
     getDeploymentLogsForUser,
+    getLogTailForUser,
 };

@@ -72,7 +72,7 @@ export default function PhaseDropdown({
       return 'Provisioning completed and handed off to the build container.';
     }
     if (status === 'skipped') {
-      return 'Phase skipped because an earlier phase failed.';
+      return 'Phase skipped because the deployment stopped earlier.';
     }
     if (status === 'pending') {
       return `Waiting to reach ${title.toLowerCase()}...`;

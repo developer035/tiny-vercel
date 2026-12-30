@@ -21,19 +21,68 @@ function findProjectById(projectId) {
 }
 
 /**
- * Creates a new deployment row initialized to QUEUED.
+ * Creates a QUEUED deployment unless the project already has an unfinished one.
+ * Locking the project row makes the check and the insert safe against concurrent requests.
+ * `quota` optionally caps how many deployments one owner may start through a trigger.
  */
-function createQueuedDeployment(projectId, metadata = {}) {
-    return prisma.deployment.create({
-        data: {
-            project: { connect: { id: projectId } },
-            status: 'QUEUED',
-            ...(metadata.branch ? { branch: metadata.branch } : {}),
-            ...(metadata.commitSha ? { commitSha: metadata.commitSha } : {}),
-            ...(metadata.commitMessage ? { commitMessage: metadata.commitMessage } : {}),
-            ...(metadata.commitAuthor ? { commitAuthor: metadata.commitAuthor } : {}),
-            trigger: metadata.trigger || 'MANUAL',
+function createQueuedDeploymentIfIdle(projectId, metadata = {}, { activeStatuses, quota } = {}) {
+    return prisma.$transaction(
+        async (tx) => {
+            await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`;
+
+            const running = await tx.deployment.findFirst({
+                where: { projectId, status: { in: activeStatuses } },
+                orderBy: { createdAt: 'desc' },
+            });
+            if (running) return { deployment: running, created: false };
+
+            if (quota) {
+                const used = await tx.deployment.count({
+                    where: {
+                        trigger: metadata.trigger,
+                        createdAt: { gte: quota.since },
+                        project: { ownerId: quota.ownerId },
+                    },
+                });
+                if (used >= quota.max) return { deployment: null, created: false };
+            }
+
+            const deployment = await tx.deployment.create({
+                data: {
+                    project: { connect: { id: projectId } },
+                    status: 'QUEUED',
+                    ...(metadata.branch ? { branch: metadata.branch } : {}),
+                    ...(metadata.commitSha ? { commitSha: metadata.commitSha } : {}),
+                    ...(metadata.commitMessage ? { commitMessage: metadata.commitMessage } : {}),
+                    ...(metadata.commitAuthor ? { commitAuthor: metadata.commitAuthor } : {}),
+                    trigger: metadata.trigger || 'MANUAL',
+                },
+            });
+            return { deployment, created: true };
         },
+        // Allows for a cold start of the serverless database
+        { maxWait: 10000, timeout: 15000 }
+    );
+}
+
+/**
+ * Records which Cloud Run execution is building a deployment.
+ */
+function setExecutionName(id, executionName) {
+    return prisma.deployment.update({
+        where: { id },
+        data: { executionName },
+    });
+}
+
+/**
+ * Lists a project's deployments newest-first, optionally limited to certain statuses.
+ */
+function findByProject(projectId, { statuses, take } = {}) {
+    return prisma.deployment.findMany({
+        where: { projectId, ...(statuses ? { status: { in: statuses } } : {}) },
+        orderBy: { createdAt: 'desc' },
+        ...(take ? { take } : {}),
     });
 }
 
@@ -78,7 +127,9 @@ function transitionStatusIfAllowed(deploymentId, nextStatus, allowedFrom) {
 
 module.exports = {
     findProjectById,
-    createQueuedDeployment,
+    createQueuedDeploymentIfIdle,
+    setExecutionName,
+    findByProject,
     findByIdWithProject,
     findOwnerById,
     transitionStatusIfAllowed,

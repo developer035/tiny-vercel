@@ -3,6 +3,7 @@ const cors = require('cors');
 const { expressCorsOptions } = require('./config/cors');
 const { getOptionalClerkMiddleware } = require('./middleware/authenticate');
 const errorHandler = require('./middleware/error-handler');
+const { getOptionalMcpRouter } = require('./modules/mcp');
 const routes = require('./routes');
 
 /**
@@ -13,6 +14,13 @@ function createApp() {
 
     app.set('trust proxy', true);
     app.use(express.json());
+
+    // Mounted first: MCP has its own CORS and verifies OAuth tokens itself
+    const mcpRouter = getOptionalMcpRouter();
+    if (mcpRouter) {
+        app.use(mcpRouter);
+    }
+
     app.use(cors(expressCorsOptions));
 
     const clerkMw = getOptionalClerkMiddleware();

@@ -16,7 +16,9 @@ async function triggerDeployment(req, res) {
         const result = await deploymentsService.triggerDeployment(req.userId, safeParseResult.data.projectId);
         return res.status(202).json({
             status: 'queued',
-            message: 'Deployment queued and container dispatched successfully',
+            message: result.alreadyRunning
+                ? 'A build is already running for this project'
+                : 'Deployment queued and container dispatched successfully',
             data: result,
         });
     } catch (error) {
@@ -45,7 +47,26 @@ async function getDeployment(req, res) {
     }
 }
 
+/**
+ * POST /deployment/:id/cancel - Stops a running build for its authenticated owner.
+ */
+async function cancelDeployment(req, res) {
+    try {
+        const { deployment, cancelled } = await deploymentsService.cancelDeployment(req.params.id, req.userId);
+        return res.json({
+            status: 'success',
+            data: { deployment, cancelled },
+        });
+    } catch (error) {
+        if (error instanceof Error && !error.publicMessage) {
+            error.publicMessage = 'Failed to cancel deployment';
+        }
+        throw error;
+    }
+}
+
 module.exports = {
     triggerDeployment,
     getDeployment,
+    cancelDeployment,
 };

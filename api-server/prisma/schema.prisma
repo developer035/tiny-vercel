@@ -13,12 +13,14 @@ enum DeploymentStatus {
   IN_PROGRESS
   READY
   FAIL
+  CANCELLED
 }
 
 enum DeploymentTrigger {
   MANUAL
   WEBHOOK_PUSH
   RETRY
+  MCP
 }
 
 enum EnvironmentType {
@@ -110,6 +112,8 @@ model Deployment {
   commitMessage String?           @map("commit_message")
   commitAuthor  String?           @map("commit_author")
   trigger       DeploymentTrigger @default(MANUAL)
+  // Short Cloud Run execution name, used to cancel a build and to check how it ended
+  executionName String?           @map("execution_name")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
