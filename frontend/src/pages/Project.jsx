@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Globe,
@@ -12,6 +12,7 @@ import {
   ExternalLink,
   AlertCircle,
   Lock,
+  ListPlus,
 } from 'lucide-react';
 import GithubIcon from '../components/GithubIcon';
 import ServerError from '../components/errors/ServerError';
@@ -40,17 +41,43 @@ function serializeEnvList(list = []) {
   );
 }
 
+// A row added from .env.example that has no value yet: it is not saved and is not an unsaved change
+function isEmptySuggestion(item) {
+  return Boolean(item.suggested) && !String(item.value ?? '').length;
+}
+
+function withoutEmptySuggestions(list = []) {
+  return list.filter((item) => !isEmptySuggestion(item));
+}
+
+function describeChecklist({ exampleFile, missing = [], optional = [] }) {
+  if (!exampleFile) {
+    return 'No .env.example, .env.sample or .env.template was found in this repository.';
+  }
+  const optionalNote = optional.length
+    ? ` Optional, not added: ${optional.map((item) => item.name).join(', ')}.`
+    : '';
+  if (!missing.length) {
+    return `Every variable required by ${exampleFile} is already saved.${optionalNote}`;
+  }
+  return `${missing.length} from ${exampleFile} still need a value. Type them under Production and apply; rows left empty are not saved.${optionalNote}`;
+}
+
 export default function Project() {
   const { id } = useParams();
   const navigate = useNavigate();
   const api = useApi();
+  const [searchParams] = useSearchParams();
+  const wantsSetup = searchParams.get('setup') === '1';
 
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [deploying, setDeploying] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() =>
+    searchParams.get('tab') === 'environments' ? 'environments' : 'overview'
+  );
   const [envScope, setEnvScope] = useState('PRODUCTION');
   const [savedEnvsByScope, setSavedEnvsByScope] = useState({
     PRODUCTION: [],
@@ -68,6 +95,9 @@ export default function Project() {
   const [envsSaving, setEnvsSaving] = useState(false);
   const [envsError, setEnvsError] = useState('');
   const [envsSuccess, setEnvsSuccess] = useState('');
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestionNote, setSuggestionNote] = useState('');
+  const setupDoneFor = useRef(null);
 
   const loadEnvironments = async () => {
     try {
@@ -93,6 +123,43 @@ export default function Project() {
       setEnvsLoading(false);
     }
   };
+
+  const addFromExample = async () => {
+    try {
+      setSuggesting(true);
+      setEnvsError('');
+      setEnvsSuccess('');
+      setSuggestionNote('');
+      const checklist = await api.fetchEnvironmentChecklist(id);
+      setDraftEnvsByScope((prev) => {
+        const present = new Set([...prev.PRODUCTION, ...prev.DEPLOYMENT].map((item) => item.key));
+        const rows = (checklist.missing || [])
+          .filter(({ name }) => !present.has(name))
+          .map(({ name, suggestedKind }) => ({
+            key: name,
+            kind: suggestedKind,
+            value: '',
+            keepExisting: false,
+            persisted: false,
+            suggested: true,
+          }));
+        return { ...prev, PRODUCTION: [...prev.PRODUCTION, ...rows] };
+      });
+      setEnvScope('PRODUCTION');
+      setSuggestionNote(describeChecklist(checklist));
+    } catch (err) {
+      setEnvsError(err.message || 'Failed to read .env.example');
+    } finally {
+      setSuggesting(false);
+    }
+  };
+
+  // The setup link handed out by the MCP tools fills in the missing names on arrival
+  useEffect(() => {
+    if (!wantsSetup || !envsLoaded || setupDoneFor.current === id) return;
+    setupDoneFor.current = id;
+    addFromExample();
+  }, [id, wantsSetup, envsLoaded]);
 
   const loadData = async (silent = false) => {
     const isSilent = silent === true;
@@ -162,7 +229,8 @@ export default function Project() {
 
   const isAnyEnvDirty = ['PRODUCTION', 'PREVIEW', 'DEPLOYMENT'].some(
     (scope) =>
-      serializeEnvList(draftEnvsByScope[scope]) !== serializeEnvList(savedEnvsByScope[scope])
+      serializeEnvList(withoutEmptySuggestions(draftEnvsByScope[scope])) !==
+      serializeEnvList(savedEnvsByScope[scope])
   );
 
   const { allowNextNavigation } = useUnsavedChangesWarning(
@@ -216,7 +284,8 @@ export default function Project() {
 
   const currentSavedList = savedEnvsByScope[envScope] || [];
   const currentDraftList = draftEnvsByScope[envScope] || [];
-  const isCurrentScopeDirty = serializeEnvList(currentDraftList) !== serializeEnvList(currentSavedList);
+  const isCurrentScopeDirty =
+    serializeEnvList(withoutEmptySuggestions(currentDraftList)) !== serializeEnvList(currentSavedList);
 
   const countsByScope = {
     PRODUCTION: draftEnvsByScope.PRODUCTION?.length || 0,
@@ -229,7 +298,8 @@ export default function Project() {
     (savedEnvsByScope.DEPLOYMENT?.length || 0);
 
   const handleApplyEnvironment = async () => {
-    const validationErr = validateEnvVarsList(currentDraftList);
+    const filledList = withoutEmptySuggestions(currentDraftList);
+    const validationErr = validateEnvVarsList(filledList);
     if (validationErr) {
       setEnvsError(validationErr);
       setEnvsSuccess('');
@@ -241,7 +311,7 @@ export default function Project() {
       setEnvsError('');
       setEnvsSuccess('');
 
-      const payloadVariables = currentDraftList.map((item) => ({
+      const payloadVariables = filledList.map((item) => ({
         key: String(item.key || '').trim(),
         kind: item.kind === 'SECURE' ? 'SECURE' : 'CONFIG',
         ...(item.kind === 'SECURE' && item.keepExisting
@@ -256,7 +326,11 @@ export default function Project() {
       }));
 
       setSavedEnvsByScope((prev) => ({ ...prev, [envScope]: updatedRows }));
-      setDraftEnvsByScope((prev) => ({ ...prev, [envScope]: updatedRows }));
+      // Keep the suggestions still waiting for a value on screen
+      const savedKeys = new Set(updatedRows.map((row) => row.key));
+      const waiting = currentDraftList.filter((item) => isEmptySuggestion(item) && !savedKeys.has(item.key));
+      setDraftEnvsByScope((prev) => ({ ...prev, [envScope]: [...updatedRows, ...waiting] }));
+      setSuggestionNote('');
       setEnvsSuccess(`Applied ${envScope} environment variables cleanly.`);
     } catch (err) {
       setEnvsError(err.message || 'Failed to save environment variables');
@@ -412,6 +486,23 @@ export default function Project() {
             <span>
               Changes apply as a full document per environment scope. <strong className="text-zinc-200">CONFIG</strong> values can be shown anytime with the eye toggle, while saved <strong className="text-zinc-200">SECURE</strong> values stay permanently hidden and are encrypted at rest for builds.
             </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={addFromExample}
+              disabled={!envsLoaded || suggesting}
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 font-medium text-zinc-200 hover:bg-zinc-800 hover:text-white disabled:opacity-50 transition-colors"
+            >
+              <ListPlus className="h-3.5 w-3.5" />
+              {suggesting ? 'Reading repository...' : 'Add from .env.example'}
+            </button>
+            {suggestionNote && (
+              <span role="status" className="text-zinc-400 leading-relaxed">
+                {suggestionNote}
+              </span>
+            )}
           </div>
 
           {envsError && (

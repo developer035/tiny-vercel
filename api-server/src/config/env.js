@@ -37,6 +37,8 @@ const env = {
     cors: {
         origin: process.env.CORS_ORIGIN || process.env.FRONTEND_URL || '',
     },
+    // Public address of the web dashboard, for links handed out by MCP tools
+    dashboardUrl: (process.env.DASHBOARD_URL || '').trim().replace(/\/+$/, ''),
     // Longest a build job can run, including Cloud Run retries
     buildMaxMinutes: Number(process.env.BUILD_MAX_MINUTES) || 60,
     mcp: {

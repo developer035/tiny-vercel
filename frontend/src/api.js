@@ -109,6 +109,15 @@ export function createApiClient(getToken) {
       return data?.data?.deployment || null;
     },
 
+    async cancelDeployment(id) {
+      const data = await requestJson(
+        `/deployment/${encodeURIComponent(id)}/cancel`,
+        { method: 'POST' },
+        (status) => `Failed to cancel deployment (${status})`
+      );
+      return data?.data;
+    },
+
     async fetchDeploymentLogs(deploymentId, limit = 1500) {
       const res = await authFetch(`/logs/${deploymentId}?limit=${limit}`);
       if (!res.ok) {
@@ -216,6 +225,15 @@ export function createApiClient(getToken) {
         (status) => `Failed to load environment variables (${status})`
       );
       return data?.data?.environments || { PRODUCTION: [], PREVIEW: [], DEPLOYMENT: [] };
+    },
+
+    async fetchEnvironmentChecklist(projectId) {
+      const data = await requestJson(
+        `/project/${encodeURIComponent(projectId)}/environments/checklist`,
+        undefined,
+        (status) => `Failed to read .env.example (${status})`
+      );
+      return data?.data;
     },
 
     async saveProjectEnvironment(projectId, environmentType, variables) {

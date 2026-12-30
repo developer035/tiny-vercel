@@ -11,6 +11,22 @@ function findProjectOwnerById(projectId) {
 }
 
 /**
+ * The project's owner, branch, root directory and repository, for reading its example env file.
+ */
+function findProjectSource(projectId) {
+    return prisma.project.findUnique({
+        where: { id: projectId },
+        select: {
+            id: true,
+            ownerId: true,
+            productionBranch: true,
+            rootDirectory: true,
+            repository: { select: { installationId: true, fullName: true, isActive: true } },
+        },
+    });
+}
+
+/**
  * Fetches all saved environment documents for a project.
  */
 function findAllByProject(projectId) {
@@ -57,6 +73,7 @@ function upsertDocument(projectId, environmentType, variables) {
 
 module.exports = {
     findProjectOwnerById,
+    findProjectSource,
     findAllByProject,
     findByProjectAndType,
     upsertDocument,

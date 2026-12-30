@@ -17,6 +17,17 @@ async function getProjectEnvironments(req, res) {
 }
 
 /**
+ * GET /project/:id/environments/checklist - Names the variables still missing, from .env.example.
+ */
+async function getEnvironmentChecklist(req, res) {
+    const data = await environmentsService.getEnvironmentChecklist(req.userId, req.params.id);
+    return res.json({
+        status: 'success',
+        data,
+    });
+}
+
+/**
  * PUT /project/:id/environments/:environmentType - Replaces the full variables document for one scope.
  */
 async function updateProjectEnvironment(req, res) {
@@ -51,5 +62,6 @@ async function updateProjectEnvironment(req, res) {
 
 module.exports = {
     getProjectEnvironments,
+    getEnvironmentChecklist,
     updateProjectEnvironment,
 };

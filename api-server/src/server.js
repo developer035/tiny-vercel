@@ -8,6 +8,8 @@ const { initSocket } = require('./integrations/socket/socket.server');
 const { applyBuildLogStatus, processBuildLogEntry } = require('./jobs/log.processor');
 const logsService = require('./modules/logs/logs.service');
 const deploymentsService = require('./modules/deployments/deployments.service');
+const projectsService = require('./modules/projects/projects.service');
+const { verifySessionToken } = require('./middleware/authenticate');
 const createApp = require('./app');
 
 const app = createApp();
@@ -15,6 +17,8 @@ const server = http.createServer(app);
 
 initSocket(server, {
     getRecentLogs: logsService.getRecentLogs,
+    verifySessionToken,
+    canAccessProject: projectsService.isProjectOwner,
 });
 
 async function gracefulShutdown(signal, exitCode = 0) {

@@ -7,50 +7,13 @@ const express = require('express');
 const { Client, StreamableHTTPClientTransport } = require('@modelcontextprotocol/client');
 const AppError = require('../../shared/errors/app-error');
 const { createMcpRouter } = require('./mcp.routes');
+const { fakeClerkClient } = require('./mcp.test-helpers');
 
 process.env.CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from('example.clerk.accounts.dev$').toString('base64')}`;
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
 const PROXY = { protocol: 'https', baseDomain: 'sites.test' };
 const TASKS = 'io.modelcontextprotocol/tasks';
-
-// Every user connects through the same client application
-const TOKENS = {
-    alice: { userId: 'user_alice', scopes: ['profile', 'deployments:write'] },
-    'alice-reader': { userId: 'user_alice', scopes: ['profile'] },
-    bob: { userId: 'user_bob', scopes: ['profile', 'deployments:write'] },
-    'other-audience': { userId: 'user_alice', scopes: ['profile'], audience: 'https://elsewhere.test/mcp' },
-};
-
-function fakeClerkClient(expectedAudience) {
-    return {
-        async authenticateRequest(request, { audience }) {
-            const token = request.headers.get('authorization').slice('Bearer '.length);
-            const found = TOKENS[token];
-            const accepted = [audience].flat();
-            if (!found || !accepted.includes(found.audience || expectedAudience)) {
-                return {
-                    isAuthenticated: false,
-                    reason: 'token-verification-failed',
-                    message: 'Invalid JWT audience claim (aud).',
-                };
-            }
-            return {
-                isAuthenticated: true,
-                toAuth: () => ({
-                    isAuthenticated: true,
-                    tokenType: 'oauth_token',
-                    id: 'oat_1',
-                    subject: found.userId,
-                    userId: found.userId,
-                    clientId: 'client_shared',
-                    scopes: found.scopes,
-                    getToken: async () => token,
-                }),
-            };
-        },
-    };
-}
 
 function fakeServices() {
     const project = {
@@ -227,12 +190,16 @@ for (const [label, options, version] of [
         const { tools } = await client.listTools();
         assert.deepEqual(tools.map((tool) => tool.name).sort(), [
             'cancel_deployment',
+            'check_environment',
+            'create_project',
             'deploy_project',
             'get_deployment',
             'get_deployment_logs',
             'get_project',
+            'inspect_repository',
             'list_deployments',
             'list_projects',
+            'list_repositories',
             'whoami',
         ]);
 

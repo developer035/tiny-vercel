@@ -4,6 +4,7 @@ const AppError = require('../../shared/errors/app-error');
 const { normalizeSubDomain } = require('../../shared/utils/url');
 const { sanitizeRepoPath } = require('../github/github.validation');
 const environmentsService = require('../environments/environments.service');
+const githubService = require('../github/github.service');
 const deploymentsService = require('../deployments/deployments.service');
 const { SUBDOMAIN_REGEX, PROJECT_NAME_MAX_LENGTH } = require('./projects.validation');
 const projectsRepository = require('./projects.repository');
@@ -33,6 +34,13 @@ async function getProjectForUser(id, userId) {
     }
 
     return project;
+}
+
+/**
+ * Says whether the user owns the project served at this subdomain.
+ */
+async function isProjectOwner(userId, subDomain) {
+    return Boolean(await projectsRepository.findOwnedIdBySubDomain(userId, subDomain));
 }
 
 /**
@@ -166,6 +174,41 @@ async function createProjectForUser(userId, input) {
     };
 }
 
+/**
+ * Creates a project using the build settings detected from its repository, for callers that
+ * may not choose commands of their own, such as MCP clients. Nothing is deployed, so that
+ * environment variables can be filled in first.
+ */
+async function createProjectFromRepository(userId, { repositoryId, name, subDomain, branch, rootDirectory }) {
+    const repo = await projectsRepository.findOwnedActiveRepository(userId, repositoryId);
+    if (!repo) {
+        throw new AppError(404, 'Selected GitHub repository was not found or access has been revoked.');
+    }
+
+    const settings = await githubService.detectBuildSettings(userId, repo.repoId, {
+        branch,
+        root: rootDirectory,
+    });
+    if (settings.empty) {
+        throw new AppError(400, `Branch '${settings.branch}' was not found in this repository, or it is empty.`);
+    }
+
+    const { project } = await createProjectForUser(userId, {
+        repositoryId: repo.id,
+        name,
+        subDomain,
+        productionBranch: settings.branch,
+        rootDirectory: settings.rootDirectory,
+        framework: settings.detectedFramework,
+        installCommand: settings.installCommand,
+        buildCommand: settings.buildCommand,
+        outputDirectory: settings.outputDirectory,
+        nodeVersion: 'auto',
+        deployNow: false,
+    });
+    return project;
+}
+
 function buildCandidateSubDomains(base) {
     const cleanBase = normalizeSubDomain(base);
     if (!cleanBase) return [];
@@ -275,7 +318,9 @@ async function checkProjectAvailability(userId, { name, subDomain, excludeProjec
 module.exports = {
     listUserProjects,
     getProjectForUser,
+    isProjectOwner,
     generateUniqueSubDomain,
     createProjectForUser,
+    createProjectFromRepository,
     checkProjectAvailability,
 };

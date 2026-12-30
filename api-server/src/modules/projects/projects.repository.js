@@ -83,6 +83,16 @@ function findIdBySubDomain(subDomain) {
 }
 
 /**
+ * Finds the project with this subdomain only if `ownerId` owns it.
+ */
+function findOwnedIdBySubDomain(ownerId, subDomain) {
+    return prisma.project.findFirst({
+        where: { ownerId, subDomain },
+        select: { id: true },
+    });
+}
+
+/**
  * Checks whether any project (excluding an optional project ID) uses the given subdomain slug.
  */
 function findIdBySubDomainExcluding(subDomain, excludeProjectId = null) {
@@ -187,6 +197,7 @@ module.exports = {
     findExistingByOwner,
     findByOwnerAndNameInsensitive,
     findIdBySubDomain,
+    findOwnedIdBySubDomain,
     findIdBySubDomainExcluding,
     findTakenSubDomains,
     findOwnedActiveRepository,

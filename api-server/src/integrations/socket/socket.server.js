@@ -5,21 +5,55 @@ const { ANSI } = require('../../config/logger');
 
 let io = null;
 
+const userRoom = (userId) => `user:${userId}`;
+
 /**
  * Attaches Socket.io to an HTTP server and manages project log room subscriptions.
- * `getRecentLogs` is injected from server bootstrap to avoid circular imports with logsService.
+ * Every connection needs a session token, and only a project's owner may follow its logs.
+ * The checks and `getRecentLogs` are injected from server bootstrap to avoid circular imports;
+ * without them nobody can connect or subscribe.
  */
-function initSocket(httpServer, { getRecentLogs } = {}) {
+function initSocket(httpServer, { getRecentLogs, verifySessionToken, canAccessProject } = {}) {
     io = new Server(httpServer, {
         cors: socketCorsOptions,
     });
 
+    io.use(async (socket, next) => {
+        try {
+            const userId = await verifySessionToken(socket.handshake.auth?.token);
+            if (!userId) return next(new Error('Unauthorized'));
+            socket.data.userId = userId;
+            return next();
+        } catch {
+            return next(new Error('Unauthorized'));
+        }
+    });
+
     io.on('connection', (socket) => {
+        const { userId } = socket.data;
+        // Latest subscribe request per slug, so a slow ownership check cannot undo an unsubscribe
+        const pending = new Map();
+
+        socket.join(userRoom(userId));
         console.log(`${ANSI.gray}[WS]${ANSI.reset} Client connected: ${socket.id}`);
 
-        socket.on('subscribe', (channelOrSlug) => {
+        socket.on('subscribe', async (channelOrSlug) => {
             const projectSlug = String(channelOrSlug || '').replace('logs:', '');
+            if (!projectSlug) return;
             const canonicalRoom = `logs:${projectSlug}`;
+
+            const request = Symbol(projectSlug);
+            pending.set(projectSlug, request);
+            let allowed = false;
+            try {
+                allowed = await canAccessProject(userId, projectSlug);
+            } catch (err) {
+                console.error(`${ANSI.red}✖ [WS] Could not check access to ${canonicalRoom}:${ANSI.reset}`, err.message);
+            }
+            if (pending.get(projectSlug) !== request || !socket.connected) return;
+            pending.delete(projectSlug);
+            if (!allowed) return;
+
             socket.join(canonicalRoom);
 
             console.log(`${ANSI.gray}[WS]${ANSI.reset} Socket ${socket.id} subscribed to: ${canonicalRoom}`);
@@ -48,6 +82,7 @@ function initSocket(httpServer, { getRecentLogs } = {}) {
         socket.on('unsubscribe', (channelOrSlug) => {
             const projectSlug = String(channelOrSlug || '').replace('logs:', '');
             const canonicalRoom = `logs:${projectSlug}`;
+            pending.delete(projectSlug);
             socket.leave(canonicalRoom);
             console.log(`${ANSI.gray}[WS]${ANSI.reset} Socket ${socket.id} unsubscribed from: ${canonicalRoom}`);
         });
@@ -70,16 +105,16 @@ function emitToRoom(room, event, payload) {
 }
 
 /**
- * Broadcasts an event to all connected Socket.io clients when initialized.
+ * Emits an event to every connection belonging to one user.
  */
-function broadcastEvent(event, payload) {
-    if (io) {
-        io.emit(event, payload);
+function emitToUser(userId, event, payload) {
+    if (userId) {
+        emitToRoom(userRoom(userId), event, payload);
     }
 }
 
 module.exports = {
     initSocket,
     emitToRoom,
-    broadcastEvent,
+    emitToUser,
 };

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Clock, Globe, Shield, Terminal as TerminalIcon, AlertCircle, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Clock, Globe, Shield, Terminal as TerminalIcon, AlertCircle, RefreshCw, XCircle } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
 import ServerError from '../components/errors/ServerError';
 import TerminalViewer from '../components/Terminal/TerminalViewer';
@@ -21,6 +21,29 @@ export default function Deployment() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState('');
+
+  useEffect(() => {
+    setConfirmingCancel(false);
+    setCancelling(false);
+    setCancelError('');
+  }, [deploymentId]);
+
+  const handleCancel = async () => {
+    setCancelling(true);
+    setCancelError('');
+    try {
+      const result = await api.cancelDeployment(deploymentId);
+      if (result?.deployment) setDeployment(result.deployment);
+      setConfirmingCancel(false);
+    } catch (err) {
+      setCancelError(err?.message || 'Failed to cancel deployment');
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   useEffect(() => {
     let isCancelled = false;
@@ -199,8 +222,51 @@ export default function Deployment() {
               <Clock className="h-3.5 w-3.5" />
               <span>Created: {new Date(deployment.createdAt).toLocaleTimeString()}</span>
             </div>
+
+            {isLive && !confirmingCancel && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelError('');
+                  setConfirmingCancel(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 font-sans font-medium text-zinc-300 hover:border-rose-900/60 hover:text-rose-300 transition-colors"
+              >
+                <XCircle className="h-3.5 w-3.5" />
+                Cancel build
+              </button>
+            )}
+
+            {isLive && confirmingCancel && (
+              <div className="flex items-center gap-2 font-sans">
+                <span className="text-zinc-300">Stop this build?</span>
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={cancelling}
+                  className="rounded-lg border border-rose-900/60 bg-rose-950/30 px-3 py-1.5 font-medium text-rose-300 hover:bg-rose-900/40 disabled:opacity-50 transition-colors"
+                >
+                  {cancelling ? 'Stopping...' : 'Stop build'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingCancel(false)}
+                  disabled={cancelling}
+                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-zinc-400 hover:text-zinc-200 disabled:opacity-50 transition-colors"
+                >
+                  Keep building
+                </button>
+              </div>
+            )}
           </div>
         </div>
+
+        {isLive && cancelError && (
+          <div className="mt-3 flex items-center gap-2 text-xs text-rose-300">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>{cancelError}</span>
+          </div>
+        )}
       </div>
 
       {/* Terminal Log Viewer */}

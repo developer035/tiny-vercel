@@ -13,6 +13,21 @@ function getOptionalClerkMiddleware() {
 }
 
 /**
+ * Verifies a Clerk session token and returns its user ID, or null when it is not one.
+ * OAuth access tokens, such as the ones MCP clients hold, carry another header type
+ * and are refused.
+ */
+async function verifySessionToken(token, { secretKey = env.clerk.secretKey, jwtKey } = {}) {
+    if (typeof token !== 'string' || !token || (!secretKey && !jwtKey)) return null;
+    try {
+        const payload = await verifyToken(token, { secretKey, jwtKey });
+        return payload?.sub || null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Extracts and verifies the authenticated Clerk user ID, attaching it to `req.userId`.
  */
 async function authenticate(req, res, next) {
@@ -41,19 +56,16 @@ async function authenticate(req, res, next) {
         return res.status(401).json({ status: 'error', error: 'Unauthorized' });
     }
 
-    try {
-        const payload = await verifyToken(match[1], { secretKey });
-        if (!payload?.sub) {
-            return res.status(401).json({ status: 'error', error: 'Unauthorized' });
-        }
-        req.userId = payload.sub;
-        return next();
-    } catch {
+    const userId = await verifySessionToken(match[1], { secretKey });
+    if (!userId) {
         return res.status(401).json({ status: 'error', error: 'Unauthorized' });
     }
+    req.userId = userId;
+    return next();
 }
 
 module.exports = {
     getOptionalClerkMiddleware,
+    verifySessionToken,
     authenticate,
 };

@@ -13,9 +13,9 @@ const { createMcpServerFactory } = require('./mcp.server');
  * Builds the router serving the MCP endpoint and its OAuth discovery documents.
  * The endpoint path is taken from `resourceUrl`, the public URL tokens must be issued for.
  */
-function createMcpRouter({ resourceUrl, services, proxy, clerkClient }) {
+function createMcpRouter({ resourceUrl, services, proxy, dashboardUrl, clerkClient }) {
     const path = new URL(resourceUrl).pathname;
-    const handler = createMcpHandler(createMcpServerFactory({ services, proxy }), {
+    const handler = createMcpHandler(createMcpServerFactory({ services, proxy, dashboardUrl }), {
         onerror: (error) => console.warn('MCP:', error.message),
     });
     const authOptions = {

@@ -19,10 +19,13 @@ function getOptionalMcpRouter() {
     return createMcpRouter({
         resourceUrl: env.mcp.resourceUrl,
         proxy: env.proxy,
+        dashboardUrl: env.dashboardUrl,
         services: {
             projects: require('../projects/projects.service'),
             deployments: require('../deployments/deployments.service'),
             logs: require('../logs/logs.service'),
+            environments: require('../environments/environments.service'),
+            github: require('../github/github.service'),
         },
     });
 }

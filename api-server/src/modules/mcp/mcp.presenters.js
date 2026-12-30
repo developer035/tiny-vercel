@@ -99,7 +99,83 @@ function presentLogs(logs) {
     return { text: lines.slice(start).join('\n'), shown: lines.length - start, omitted: start };
 }
 
+/**
+ * The dashboard page where the user types missing values, or null when DASHBOARD_URL is unset.
+ */
+function setupLink(dashboardUrl, projectId) {
+    return dashboardUrl ? `${dashboardUrl}/project/${projectId}?tab=environments&setup=1` : null;
+}
+
+function environmentNextStep({ exampleFile, missing }) {
+    if (!exampleFile) {
+        return 'The repository has no .env.example, so the variables it needs are unknown. Ask the user whether it needs any before deploying.';
+    }
+    if (missing.length > 0) {
+        return 'Ask the user to enter the missing values on the dashboard, never in this chat. Then call check_environment again.';
+    }
+    return 'Every variable the example file requires is saved. The project can be deployed with deploy_project.';
+}
+
+/**
+ * Variable names and where to fill them in. Values are never part of the input or the output.
+ */
+function presentEnvironmentChecklist(checklist, dashboardUrl) {
+    const describe = ({ name, suggestedKind }) => ({ name, suggestedKind });
+    const url = setupLink(dashboardUrl, checklist.projectId);
+    return {
+        projectId: checklist.projectId,
+        exampleFile: checklist.exampleFile,
+        missing: checklist.missing.map(describe),
+        optional: checklist.optional.map(describe),
+        alreadySet: checklist.saved,
+        ...(url
+            ? { setupUrl: url }
+            : { setup: 'Open the project in the Tiny Vercel dashboard, then Environment Variables, then Add from .env.example.' }),
+        nextStep: environmentNextStep(checklist),
+    };
+}
+
+function presentCreatedProject(project, proxy, environment) {
+    const { latestDeployment, recentDeployments, ...details } = presentProjectDetails(project, proxy);
+    return {
+        message: 'Project created. Nothing has been deployed yet.',
+        ...details,
+        ...(environment
+            ? { environment }
+            : { nextStep: 'Call check_environment to see which variables the project needs before deploying.' }),
+    };
+}
+
+function presentRepository(repository) {
+    return {
+        repositoryId: repository.repoId,
+        fullName: repository.fullName,
+        pushedAt: toIso(repository.pushedAt),
+        projects: repository.importedProjects.map(({ id, name }) => ({ projectId: id, name })),
+    };
+}
+
+function presentInspection(scan, settings) {
+    return {
+        branch: settings.branch,
+        rootDirectory: settings.rootDirectory,
+        framework: settings.frameworkLabel,
+        hasPackageJson: settings.hasPackageJson,
+        installCommand: settings.installCommand,
+        buildCommand: settings.buildCommand,
+        outputDirectory: settings.outputDirectory,
+        recommendedRootDirectory: scan.recommendedRoot,
+        packageJsonDirectories: scan.locations.slice(0, 20).map((location) => location.directory),
+        ...(settings.empty ? { warning: 'This branch was not found, or it is empty.' } : {}),
+    };
+}
+
 module.exports = {
+    presentCreatedProject,
+    presentRepository,
+    presentInspection,
+    setupLink,
+    presentEnvironmentChecklist,
     presentDeployment,
     presentDeploymentDetails,
     presentProject,

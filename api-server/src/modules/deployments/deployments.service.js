@@ -3,7 +3,7 @@ const { ANSI } = require('../../config/logger');
 const AppError = require('../../shared/errors/app-error');
 const cloudRun = require('../../integrations/cloud-run/cloud-run.service');
 const githubClient = require('../../integrations/github/github.client');
-const { broadcastEvent } = require('../../integrations/socket/socket.server');
+const socketServer = require('../../integrations/socket/socket.server');
 const logsService = require('../logs/logs.service');
 const environmentsService = require('../environments/environments.service');
 const { buildProxyUrl } = require('../../shared/utils/url');
@@ -54,7 +54,20 @@ function cacheDeploymentStatus(deploymentId, status) {
 }
 
 /**
- * Advances deployment status monotonically in Postgres and broadcasts changes via Socket.io.
+ * Tells the deployment's owner, and nobody else, about a status change. The dashboard
+ * also polls, so a failure here is logged rather than raised.
+ */
+async function notifyOwner(deploymentId, event) {
+    try {
+        const deployment = await deploymentsRepository.findOwnerById(deploymentId);
+        socketServer.emitToUser(deployment?.project?.ownerId, 'deployment:status', event);
+    } catch (err) {
+        console.error(`${ANSI.red}✖ Failed to announce deployment status (${deploymentId}):${ANSI.reset}`, err.message);
+    }
+}
+
+/**
+ * Advances deployment status monotonically in Postgres and tells the owner via Socket.io.
  */
 async function updateDeploymentStatus(deploymentId, projectSlug, nextStatus, projectId = null) {
     if (!deploymentId || !DEPLOYMENT_ALLOWED_FROM[nextStatus]) return false;
@@ -75,7 +88,7 @@ async function updateDeploymentStatus(deploymentId, projectSlug, nextStatus, pro
 
         if (result.count > 0) {
             console.log(`${ANSI.cyan}[DB]${ANSI.reset} Deployment ${deploymentId.slice(0, 8)} status -> ${nextStatus}`);
-            broadcastEvent('deployment:status', {
+            await notifyOwner(deploymentId, {
                 deploymentId,
                 project: projectSlug || '',
                 projectId: projectId || null,

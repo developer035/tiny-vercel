@@ -52,6 +52,7 @@ function setup(t, deployment, cloud = {}) {
     }));
 
     t.mock.method(repository, 'findProjectById', async () => project);
+    t.mock.method(repository, 'findOwnerById', async () => ({ project: { ownerId: project.ownerId } }));
     t.mock.method(repository, 'findByIdWithProject', async (id) => {
         const row = rows.find((r) => r.id === id);
         return row ? { ...row } : null;

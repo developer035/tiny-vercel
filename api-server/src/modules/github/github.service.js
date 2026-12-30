@@ -137,6 +137,14 @@ async function requireOwnedActiveRepository(userId, repoId) {
 /**
  * Returns user installation metadata and auth mode without hitting GitHub REST APIs.
  */
+/**
+ * The user's repositories as last synced from GitHub, without calling GitHub or Clerk.
+ */
+async function listSyncedRepositories(userId) {
+    const rows = await githubRepository.findRepositoriesByUser(userId);
+    return rows.map(formatRepoDto);
+}
+
 async function getUserInstallationSummary(userId, { redirectUri } = {}) {
     const [installations, authCtx, installUrl] = await Promise.all([
         githubRepository.findInstallationsByUser(userId),
@@ -756,6 +764,7 @@ async function detectBuildSettings(userId, repoId, { branch, root } = {}) {
             nodeVersion: 'auto',
             detectedNodeVersion: null,
             presets: presetOptions,
+            empty: true,
         };
     }
 
@@ -900,6 +909,7 @@ async function detectBuildSettings(userId, repoId, { branch, root } = {}) {
 }
 
 module.exports = {
+    listSyncedRepositories,
     getUserInstallationSummary,
     listUserRepositories,
     refreshUserRepositories,

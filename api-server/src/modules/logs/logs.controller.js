@@ -1,19 +1,6 @@
 const logsService = require('./logs.service');
 
 /**
- * GET /project/:slug/logs - Returns bounded in-memory log history for a project slug.
- */
-function getRecentProjectLogs(req, res) {
-    const { slug } = req.params;
-    const logs = logsService.getRecentLogs(slug);
-    return res.json({
-        project: slug,
-        total: logs.length,
-        logs,
-    });
-}
-
-/**
  * GET /logs/:id - Queries persistent historical deployment logs from Cloud Logging.
  */
 async function getDeploymentLogs(req, res) {
@@ -37,6 +24,5 @@ async function getDeploymentLogs(req, res) {
 }
 
 module.exports = {
-    getRecentProjectLogs,
     getDeploymentLogs,
 };

@@ -301,6 +301,8 @@ export default function EnvVarsEditor({
                         <input
                           type={isVisibleConfig ? 'text' : 'password'}
                           placeholder={isSecure ? 'Paste secret value (cannot be viewed later)' : 'Value'}
+                          // Stops the browser filling a saved login password into a variable
+                          autoComplete="new-password"
                           value={env.value ?? ''}
                           disabled={readOnly}
                           onChange={(e) => handleValueChange(originalIndex, e.target.value)}

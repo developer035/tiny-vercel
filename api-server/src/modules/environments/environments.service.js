@@ -1,6 +1,8 @@
 const AppError = require('../../shared/errors/app-error');
 const encryptionService = require('../../services/encryption.service');
 const environmentsRepository = require('./environments.repository');
+const environmentsExample = require('./environments.example');
+const githubClient = require('../../integrations/github/github.client');
 const { ENVIRONMENT_TYPES, RESERVED_ENV_KEYS } = require('./environments.validation');
 
 async function requireOwnedProject(userId, projectId) {
@@ -172,7 +174,56 @@ async function resolveBuildEnvironmentPayloads(projectId, baseType = 'PRODUCTION
     return { configVars, secureEnvelopes };
 }
 
+/**
+ * Compares the variables named in the repository's example env file with those saved for a
+ * production build (PRODUCTION and DEPLOYMENT). Returns names only, never values.
+ */
+async function getEnvironmentChecklist(userId, projectId) {
+    const project = await environmentsRepository.findProjectSource(projectId);
+    if (!project) {
+        throw new AppError(404, 'Project not found');
+    }
+    if (project.ownerId !== userId) {
+        throw new AppError(403, 'Forbidden: you do not have access to this project');
+    }
+
+    const rows = await environmentsRepository.findAllByProject(projectId);
+    const saved = [
+        ...new Set(
+            rows
+                .filter((row) => ['PRODUCTION', 'DEPLOYMENT'].includes(row.environmentType))
+                .flatMap((row) => Object.keys(row.variables || {}))
+        ),
+    ].sort();
+
+    const repository = project.repository;
+    if (!repository?.isActive || !githubClient.isGithubConfigured()) {
+        throw new AppError(409, 'Connect this project’s repository on GitHub to check its variables.');
+    }
+
+    const example = await environmentsExample.findExampleVariables({
+        installationId: repository.installationId,
+        fullName: repository.fullName,
+        rootDirectory: project.rootDirectory,
+        branch: project.productionBranch,
+    });
+
+    const expected = example?.variables || [];
+    const notSaved = expected.filter(({ name }) => !saved.includes(name));
+    const describe = ({ name }) => ({ name, suggestedKind: environmentsExample.suggestKind(name) });
+
+    return {
+        projectId,
+        exampleFile: example?.file ?? null,
+        expected: expected.map(({ name }) => name),
+        missing: notSaved.filter(({ optional }) => !optional).map(describe),
+        optional: notSaved.filter(({ optional }) => optional).map(describe),
+        saved,
+    };
+}
+
 module.exports = {
+    getEnvironmentChecklist,
     formatVariablesForClient,
     getEnvironmentsForProject,
     buildEnvironmentDocumentForCreate,

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ClerkProvider } from '@clerk/react';
+import { ClerkProvider, useAuth } from '@clerk/react';
 import { ui } from '@clerk/ui';
 import { KeyRound } from 'lucide-react';
 import { CONFIG } from '../config';
 import { clerkAppearance } from './appearance';
+import { configureSocketAuth, disconnectSocket } from '../socket';
 
 function MissingClerkKeyFallback() {
   return (
@@ -30,6 +31,27 @@ npx -y clerk@latest env pull`}
   );
 }
 
+/**
+ * Gives the live log socket the session token, and drops the socket when the user changes.
+ */
+function SocketSession() {
+  const { getToken, userId } = useAuth();
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
+  const previousUser = useRef(userId);
+
+  useEffect(() => {
+    configureSocketAuth(() => getTokenRef.current?.());
+  }, []);
+
+  useEffect(() => {
+    if (previousUser.current && previousUser.current !== userId) disconnectSocket();
+    previousUser.current = userId;
+  }, [userId]);
+
+  return null;
+}
+
 export default function AuthProvider({ children }) {
   const navigate = useNavigate();
 
@@ -50,6 +72,7 @@ export default function AuthProvider({ children }) {
       signUpFallbackRedirectUrl="/dashboard"
       afterSignOutUrl="/"
     >
+      <SocketSession />
       {children}
     </ClerkProvider>
   );

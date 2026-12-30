@@ -19,6 +19,16 @@ function requireUser(ctx) {
 }
 
 /**
+ * For tools that change something. The scope challenge already answers 403; this keeps
+ * the tool safe if it is ever skipped.
+ */
+function requireWriter(ctx) {
+    const user = requireUser(ctx);
+    if (!user.canWrite) throw new AppError(401, `This needs the ${WRITE_SCOPE} permission.`);
+    return user;
+}
+
+/**
  * Identifies the caller to the task store. Tied to the user, never to the client app,
  * which many users share. Carries write access because task methods skip tool scope checks.
  */
@@ -32,5 +42,6 @@ module.exports = {
     WRITE_SCOPE,
     getUser,
     requireUser,
+    requireWriter,
     taskPrincipal,
 };

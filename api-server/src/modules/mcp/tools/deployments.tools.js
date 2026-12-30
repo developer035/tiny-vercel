@@ -1,20 +1,12 @@
 const z = require('zod');
 const { declaresTasksExtension } = require('@modelcontextprotocol/server/ext/tasks');
 const { requireAdditionalScopes } = require('@clerk/mcp-tools/express');
-const AppError = require('../../../shared/errors/app-error');
-const { WRITE_SCOPE, requireUser } = require('../mcp.auth');
+const { WRITE_SCOPE, requireUser, requireWriter } = require('../mcp.auth');
 const { withToolErrors } = require('../mcp.errors');
 const { presentDeployment, presentDeploymentDetails, nextStep } = require('../mcp.presenters');
 const { jsonResult } = require('../mcp.result');
 
 const readOnly = { readOnlyHint: true, openWorldHint: false };
-
-function requireWriter(ctx) {
-    const user = requireUser(ctx);
-    // The scope challenge already answers 403; this keeps the tool safe if it is ever skipped
-    if (!user.canWrite) throw new AppError(401, `This needs the ${WRITE_SCOPE} permission.`);
-    return user;
-}
 
 function describeStartedDeployment(result) {
     const message = result.alreadyRunning
